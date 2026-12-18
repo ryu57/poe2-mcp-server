@@ -6,6 +6,7 @@
  * Provides tools for:
  *  - Currency exchange rates (poe.ninja)
  *  - Item / unique prices (poe.ninja)
+ *  - Trade listing search (pathofexile.com/trade2)
  *  - Wiki search (poe2wiki.net)
  *  - Game database lookup (poe2db.tw)
  *  - Meta build overview (poe.ninja builds)
@@ -26,6 +27,7 @@ import { registerLogfileTools } from './tools/logfile.js';
 import { registerPobTools } from './tools/pob.js';
 import { registerItemParserTools } from './tools/item.js';
 import { registerCharacterTools } from './tools/character.js';
+import { registerTradeTools } from './tools/trade.js';
 import { detectCurrentLeague } from './services/ninja.js';
 import { CLI_LEAGUE, DEFAULT_LEAGUE, setDefaultLeague } from './constants.js';
 
@@ -60,6 +62,7 @@ async function main(): Promise<void> {
   registerPobTools(server, { pob2BuildsPath: pob2Path });
   registerItemParserTools(server);
   registerCharacterTools(server);
+  registerTradeTools(server);
 
   // Use stdio transport for Claude Desktop integration
   const transport = new StdioServerTransport();

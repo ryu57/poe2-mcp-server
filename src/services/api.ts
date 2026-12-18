@@ -12,3 +12,4 @@ export * from './repoe.js';
 export * from './logfile.js';
 export * from './pob.js';
 export * from './character.js';
+export * from './trade.js';

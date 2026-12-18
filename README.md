@@ -11,6 +11,8 @@ All data is sourced from **public APIs only**. No API keys, no GGG OAuth registr
 | `poe2_currency_prices`  | Current exchange rates for all currencies                                           | [poe.ninja](https://poe.ninja/poe2)                                                             |
 | `poe2_currency_check`   | Look up a specific currency by name                                                 | [poe.ninja](https://poe.ninja/poe2)                                                             |
 | `poe2_item_price`       | Price check items across exchange and unique categories                             | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_trade_search`     | Search live listings by slot, mods, level and chaos budget                          | [Official trade site](https://www.pathofexile.com/trade2)                                       |
+| `poe2_trade_stats`      | Find mod wording and IDs for trade searches                                         | [Official trade site](https://www.pathofexile.com/trade2)                                       |
 | `poe2_exchange_top`     | Most valuable items by exchange category                                            | [poe.ninja](https://poe.ninja/poe2)                                                             |
 | `poe2_wiki_search`      | Search the PoE 2 community wiki                                                     | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
 | `poe2_wiki_page`        | Retrieve full wiki article content                                                  | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
@@ -151,6 +153,7 @@ Once connected, try asking:
 
 - _"How much is an Exalted Orb worth right now?"_
 - _"What are the top 10 most valuable items in the Currency exchange?"_
+- _"Find me a helmet with 80+ life and 20% chaos resistance for under 10 chaos"_
 - _"Show me my play session history"_
 - _"Which classes are most popular on the ladder this league?"_
 - _"Look up Essence Drain on poe2db"_
@@ -278,6 +281,7 @@ NEVER ask the user for information you can obtain from tools:
 - "How many times did you die?" → read the logs
 - "What does skill X do?" → use `poe2_wiki_search` or `poe2_db_lookup`
 - "How much does Y cost?" → use `poe2_currency_check` or `poe2_item_price`
+- "What is this rare worth?" / "Find me an upgrade for X" → use `poe2_trade_search`
 - "What builds are popular?" → use `poe2_meta_builds`
 - "Is this item good?" → use `poe2_parse_item` with `enrich=true`, read the mod tier table
 - "What build should I follow?" → use `poe2_pob_decode` to decode a guide build
@@ -369,6 +373,7 @@ If the player uses a non-English game client:
 
 1. If user pasted item text, use `poe2_parse_item(enrich=true)` — price is in enrichment
 2. Otherwise use `poe2_item_price` to check current market value
+   (for rare items, use `poe2_trade_search` with the item's important mods)
 3. Use `poe2_currency_check` for currency conversions if needed
 4. Give a clear verdict with current prices
 
@@ -410,6 +415,7 @@ poe2-mcp-server/
 │   │   ├── ninja.ts                # poe.ninja exchange & build APIs, current-league detection
 │   │   ├── uniques.ts              # poe.ninja unique item pricing (cached)
 │   │   ├── character.ts            # Character lookup via poe.ninja PoB export
+│   │   ├── trade.ts                # Official trade site search, stat lookup, rate limiting
 │   │   ├── poe2db.ts               # poe2db.tw HTML parsing & translation cache
 │   │   ├── wiki.ts                 # poe2wiki.net MediaWiki API
 │   │   ├── strings.ts              # 11-language keyword mappings for item parsing
@@ -424,7 +430,8 @@ poe2-mcp-server/
 │       ├── builds.ts               # Meta build overview
 │       ├── logfile.ts              # Local logs parser
 │       ├── pob.ts                  # Path of Building integration
-│       └── character.ts            # Character lookup tool
+│       ├── character.ts            # Character lookup tool
+│       └── trade.ts                # Trade search & stat lookup tools
 ├── dist/                           # Compiled output (npm run build)
 ├── package.json
 ├── tsconfig.json
@@ -433,21 +440,24 @@ poe2-mcp-server/
 
 ### Data Sources
 
-| Source                                                     | Auth | Rate Limit         | Update Frequency |
-| ---------------------------------------------------------- | ---- | ------------------ | ---------------- |
-| [poe.ninja](https://poe.ninja/poe2) PoE2 Exchange API      | None | ~12 req / 5 min    | ~1 hour          |
-| [poe.ninja](https://poe.ninja/poe2) PoE2 Build Index API   | None | ~12 req / 5 min    | ~1 hour          |
-| [poe.ninja](https://poe.ninja/poe2) PoE2 Unique Item API   | None | ~12 req / 5 min    | ~1 hour          |
-| [poe2wiki.net](https://www.poe2wiki.net/) MediaWiki API    | None | Standard MW limits | Community-driven |
-| [RePoE](https://repoe-fork.github.io/poe2/) Datamined JSON | None | ~5 req / min       | Each patch       |
-| [poe2db.tw](https://poe2db.tw/)                            | None | ~15 req / min      | Each patch       |
-| [pobb.in](https://pobb.in/) PoB paste service              | None | ~10 req / min      | On-demand        |
-| [poe.ninja](https://poe.ninja/poe2/pob) PoB paste hosting  | None | ~12 req / 5 min    | On-demand        |
-| [poe.ninja](https://poe.ninja/poe2) Character PoB export   | None | ~12 req / 5 min    | On-demand        |
-| Local `Client.txt` / `LatestClient.txt`                    | None | N/A (local file)   | Real-time        |
-| Local PoB2 Builds directory                                | None | N/A (local file)   | Real-time        |
+| Source                                                     | Auth | Rate Limit           | Update Frequency |
+| ---------------------------------------------------------- | ---- | -------------------- | ---------------- |
+| [poe.ninja](https://poe.ninja/poe2) PoE2 Exchange API      | None | ~12 req / 5 min      | ~1 hour          |
+| [poe.ninja](https://poe.ninja/poe2) PoE2 Build Index API   | None | ~12 req / 5 min      | ~1 hour          |
+| [poe.ninja](https://poe.ninja/poe2) PoE2 Unique Item API   | None | ~12 req / 5 min      | ~1 hour          |
+| [poe2wiki.net](https://www.poe2wiki.net/) MediaWiki API    | None | Standard MW limits   | Community-driven |
+| [RePoE](https://repoe-fork.github.io/poe2/) Datamined JSON | None | ~5 req / min         | Each patch       |
+| [poe2db.tw](https://poe2db.tw/)                            | None | ~15 req / min        | Each patch       |
+| [pobb.in](https://pobb.in/) PoB paste service              | None | ~10 req / min        | On-demand        |
+| [poe.ninja](https://poe.ninja/poe2/pob) PoB paste hosting  | None | ~12 req / 5 min      | On-demand        |
+| [poe.ninja](https://poe.ninja/poe2) Character PoB export   | None | ~12 req / 5 min      | On-demand        |
+| [Trade site](https://www.pathofexile.com/trade2) API       | None | ~30 searches / 5 min | Real-time        |
+| Local `Client.txt` / `LatestClient.txt`                    | None | N/A (local file)     | Real-time        |
+| Local PoB2 Builds directory                                | None | N/A (local file)     | Real-time        |
 
 Built-in rate limiters ensure all API limits are respected automatically.
+
+The trade site API is public but not part of GGG's documented developer API, so it may change without notice. `poe2_trade_search` only searches; buying happens on the trade site.
 
 ## Development
 
