@@ -25,6 +25,9 @@ import { registerBuildTools } from './tools/builds.js';
 import { registerLogfileTools } from './tools/logfile.js';
 import { registerPobTools } from './tools/pob.js';
 import { registerItemParserTools } from './tools/item.js';
+import { registerCharacterTools } from './tools/character.js';
+import { detectCurrentLeague } from './services/ninja.js';
+import { CLI_LEAGUE, DEFAULT_LEAGUE, setDefaultLeague } from './constants.js';
 
 /** Read a named CLI argument value (e.g., `--poe2-path "/path"`). */
 function readCliArg(flag: string): string | undefined {
@@ -36,6 +39,12 @@ function readCliArg(flag: string): string | undefined {
 async function main(): Promise<void> {
   const poe2Path = readCliArg('--poe2-path');
   const pob2Path = readCliArg('--pob2-path');
+
+  // Resolve the default league before registering tools (their descriptions embed it)
+  if (!CLI_LEAGUE) {
+    const detected = await detectCurrentLeague();
+    if (detected) setDefaultLeague(detected);
+  }
 
   const server = new McpServer({
     name: 'poe2-mcp-server',
@@ -50,13 +59,14 @@ async function main(): Promise<void> {
   registerLogfileTools(server, { poe2InstallPath: poe2Path });
   registerPobTools(server, { pob2BuildsPath: pob2Path });
   registerItemParserTools(server);
+  registerCharacterTools(server);
 
   // Use stdio transport for Claude Desktop integration
   const transport = new StdioServerTransport();
   await server.connect(transport);
 
   // Log to stderr (stdout is reserved for MCP JSON-RPC)
-  console.error('poe2-mcp-server started (stdio transport)');
+  console.error(`poe2-mcp-server started (stdio transport), default league: ${DEFAULT_LEAGUE}`);
 }
 
 main().catch((error) => {

@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { getNinjaExchangeOverview, displayNinjaName } from '../services/api.js';
-import { searchPoe2scoutUniques } from '../services/poe2scout.js';
+import { searchUniquePrices } from '../services/uniques.js';
 import { DEFAULT_LEAGUE, LeagueSchema } from '../constants.js';
 
 const EXCHANGE_TYPES = [
@@ -26,26 +26,28 @@ const UNIQUE_TYPES = [
   'UniqueAccessory',
   'UniqueJewel',
   'UniqueFlask',
+  'UniqueCharm',
 ] as const;
 
 const ALL_ITEM_TYPES = [...EXCHANGE_TYPES, ...UNIQUE_TYPES] as const;
 
-/** Map unique type enum values to poe2scout category slugs. */
-const UNIQUE_TYPE_TO_SCOUT_CATEGORY: Record<string, string> = {
+/** Map unique type enum values to unique category slugs. */
+const UNIQUE_TYPE_TO_CATEGORY: Record<string, string> = {
   UniqueArmour: 'armour',
   UniqueWeapon: 'weapon',
   UniqueAccessory: 'accessory',
   UniqueJewel: 'jewel',
   UniqueFlask: 'flask',
+  UniqueCharm: 'charm',
 };
 
 /** Whether the given type string is a unique item category. */
 function isUniqueType(t: string): boolean {
-  return t in UNIQUE_TYPE_TO_SCOUT_CATEGORY;
+  return t in UNIQUE_TYPE_TO_CATEGORY;
 }
 
 /**
- * Search poe2scout for unique items matching a query in the given categories.
+ * Search poe.ninja for unique items matching a query in the given categories.
  * Returns results in the same shape as exchange results for uniform formatting.
  */
 async function searchUniqueTypes(
@@ -56,21 +58,21 @@ async function searchUniqueTypes(
   const results: Array<{ name: string; type: string; chaos: number; volume: number }> = [];
 
   for (const t of uniqueTypes) {
-    const scoutCategory = UNIQUE_TYPE_TO_SCOUT_CATEGORY[t];
-    if (!scoutCategory) continue;
+    const category = UNIQUE_TYPE_TO_CATEGORY[t];
+    if (!category) continue;
 
     try {
-      const items = await searchPoe2scoutUniques(scoutCategory, query, league);
+      const items = await searchUniquePrices(category, query, league);
       for (const item of items) {
         results.push({
-          name: item.name,
+          name: item.baseType ? `${item.name} (${item.baseType})` : item.name,
           type: t,
           chaos: item.chaos,
           volume: item.volume,
         });
       }
     } catch {
-      // poe2scout category unavailable, skip silently
+      // poe.ninja category unavailable, skip silently
     }
   }
 
@@ -86,7 +88,8 @@ export function registerItemTools(server: McpServer): void {
       description: `Look up the current market price of an item in Path of Exile 2.
 
 Exchange categories (Currency, Fragments, Essences, etc.) use poe.ninja.
-Unique item categories (UniqueArmour, UniqueWeapon, etc.) use poe2scout.com.
+Unique item categories (UniqueArmour, UniqueWeapon, etc.) also use poe.ninja. Variants such as
+Runemastered bases are listed separately; the plain base is usually the cheapest.
 
 Args:
   - name (string): Item name or partial name, e.g. "divine", "essence", "rune"
@@ -127,7 +130,7 @@ Examples:
           volume: number;
         }> = [];
 
-        // Split into exchange (poe.ninja) and unique (poe2scout) categories
+        // Split into exchange and unique categories (both poe.ninja, different endpoints)
         const exchangeTypes = typesToSearch.filter((t) => !isUniqueType(t));
         const uniqueTypes = typesToSearch.filter((t) => isUniqueType(t));
 
@@ -163,7 +166,7 @@ Examples:
           }
         }
 
-        // Search poe2scout for unique categories
+        // Search poe.ninja unique overviews
         if (uniqueTypes.length > 0) {
           const uniqueResults = await searchUniqueTypes(query, uniqueTypes, league);
           results.push(...uniqueResults);

@@ -275,6 +275,37 @@ export function decodePobCode(code: string): string {
 }
 
 /**
+ * Encode a multi-segment paste ID for use in a URL path.
+ * Each path segment is encoded on its own so slashes survive
+ * (e.g. "u/name/abc" on pobb.in, "profile/code/Acct-1234/league/Char" on poe.ninja).
+ * A trailing query string is re-serialised rather than encoded as path.
+ * @param id - Paste ID, optionally with "?query"
+ * @returns URL-safe path (and query)
+ */
+export function encodePasteId(id: string): string {
+  const qIdx = id.indexOf('?');
+  const pathPart = qIdx === -1 ? id : id.slice(0, qIdx);
+  const queryPart = qIdx === -1 ? '' : id.slice(qIdx + 1);
+
+  const encodedPath = pathPart
+    .split('/')
+    .filter((seg) => seg !== '')
+    .map((seg) => {
+      let decoded = seg;
+      try {
+        decoded = decodeURIComponent(seg);
+      } catch {
+        // Not percent-encoded; use as-is
+      }
+      return encodeURIComponent(decoded);
+    })
+    .join('/');
+
+  if (!queryPart) return encodedPath;
+  return `${encodedPath}?${new URLSearchParams(queryPart).toString()}`;
+}
+
+/**
  * Detect if a string is a pobb.in URL and extract the paste ID.
  * @param input - PoB code, pobb.in URL, or local build name
  * @returns Extracted paste ID or null if not a pobb.in URL
@@ -299,7 +330,7 @@ export function extractPobbinId(input: string): string | null {
 export async function fetchPobbinCode(id: string): Promise<string> {
   await pobbinLimiter.wait();
 
-  const url = `https://pobb.in/${encodeURIComponent(id)}/raw`;
+  const url = `https://pobb.in/${encodePasteId(id)}/raw`;
   const res = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT },
   });
@@ -339,21 +370,23 @@ export function extractPoeNinjaId(input: string): string | null {
 
 /**
  * Fetch raw PoB code from poe.ninja.
- * @param id - Paste ID (e.g., "19f0c")
+ * @param id - Paste ID (e.g., "19f0c", or "profile/code/Acct-1234/league/Char")
+ * @param notFoundMessage - Optional error message for HTTP 404
  * @returns PoB code string
  * @throws Error on HTTP failure
  */
-export async function fetchPoeNinjaCode(id: string): Promise<string> {
+export async function fetchPoeNinjaCode(id: string, notFoundMessage?: string): Promise<string> {
   await poeNinjaLimiter.wait();
 
-  const url = `https://poe.ninja/poe2/pob/raw/${encodeURIComponent(id)}`;
+  const url = `https://poe.ninja/poe2/pob/raw/${encodePasteId(id)}`;
   const res = await fetch(url, {
     headers: { 'User-Agent': USER_AGENT },
   });
 
   if (res.status === 404) {
     throw new Error(
-      'poe.ninja PoB paste not found. Check the URL and ensure the paste still exists.',
+      notFoundMessage ??
+        'poe.ninja PoB paste not found. Check the URL and ensure the paste still exists.',
     );
   }
   if (res.status === 429) {
@@ -364,6 +397,54 @@ export async function fetchPoeNinjaCode(id: string): Promise<string> {
   }
 
   return res.text();
+}
+
+/** Item header lines in PoB2/poe.ninja exports that are metadata, not mods. */
+const POB_ITEM_METADATA_LINE =
+  /^(Unique ID|Base Type Id|Rune|Charm Slots|Radius|Limited to|Prefix|Suffix|Selected Variant|Has Alt Variant|Catalyst|CatalystQuality|League|Spirit|Requires):/i;
+
+/** PoB mod tags worth surfacing to the reader, mapped to a display label. */
+const POB_MOD_TAG_LABELS: Record<string, string> = {
+  rune: 'rune',
+  enchant: 'enchant',
+  desecrated: 'desecrated',
+  fractured: 'fractured',
+  crafted: 'crafted',
+};
+
+/**
+ * Strip PoB tag prefixes (e.g. "{enchant}{rune}", "{variant:1}", "{range:0.5}") from a mod
+ * line, keeping meaningful ones as a trailing label: "+26% to Chaos Resistance (rune)".
+ * @param line - Raw mod line
+ * @returns Cleaned mod line, or empty string if nothing remains
+ */
+export function cleanModLine(line: string): string {
+  const labels: string[] = [];
+  let rest = line;
+  let tag: RegExpExecArray | null;
+  while ((tag = /^\{([^}]*)\}\s*/.exec(rest)) !== null) {
+    const key = tag[1]!.split(':')[0]!.trim().toLowerCase();
+    const label = POB_MOD_TAG_LABELS[key];
+    if (label && !labels.includes(label)) labels.push(label);
+    rest = rest.slice(tag[0].length);
+  }
+  rest = rest.trim();
+  if (!rest || rest.startsWith('{')) return '';
+  // A rune-granted mod is shown as "rune" only; the "enchant" tag is how PoB stores it.
+  const shown = labels.includes('rune') ? labels.filter((l) => l !== 'enchant') : labels;
+  return shown.length > 0 ? `${rest} (${shown.join(', ')})` : rest;
+}
+
+/** Decode the XML entities PoB uses in attribute values and item text. */
+export function decodeXmlEntities(text: string): string {
+  return text
+    .replace(/&apos;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(parseInt(n, 10)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)))
+    .replace(/&amp;/g, '&');
 }
 
 /**
@@ -442,17 +523,20 @@ export function parseItemText(itemText: string, slot: string): PobItem | null {
       continue;
     }
 
-    const levelReqMatch = /^Level:\s*(\d+)/i.exec(line);
+    const levelReqMatch = /^(?:Level|LevelReq):\s*(\d+)/i.exec(line);
     if (levelReqMatch) {
       levelRequirement = parseInt(levelReqMatch[1]!, 10);
       continue;
     }
 
-    const qualityMatch = /^Quality:\s*\+?(\d+)%/i.exec(line);
+    const qualityMatch = /^Quality:\s*\+?(\d+)%?/i.exec(line);
     if (qualityMatch) {
       quality = parseInt(qualityMatch[1]!, 10);
       continue;
     }
+
+    // Skip PoB metadata header lines (poe.ninja / PoB2 exports)
+    if (POB_ITEM_METADATA_LINE.test(line)) continue;
 
     const armourMatch = /^Armou?r:\s*(\d+)/i.exec(line);
     if (armourMatch) {
@@ -498,15 +582,16 @@ export function parseItemText(itemText: string, slot: string): PobItem | null {
 
     // Collect mods
     if (inImplicits && implicitsParsed < implicitCount) {
-      implicits.push(line);
+      const modLine = cleanModLine(line);
+      if (modLine) implicits.push(modLine);
       implicitsParsed++;
       if (implicitsParsed >= implicitCount) {
         inImplicits = false;
       }
     } else if (!line.startsWith('{') || line.includes('}')) {
-      // Skip PoB command lines like {variant:1}
-      const modLine = line.replace(/^\{[^}]*\}\s*/, '');
-      if (modLine && !modLine.startsWith('{')) {
+      // Strip PoB command/tag prefixes like {variant:1} or {crafted}
+      const modLine = cleanModLine(line);
+      if (modLine) {
         explicits.push(modLine);
       }
     }
@@ -569,9 +654,10 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
   const buildMatch = /<Build\s([^>]+)>/i.exec(xml);
   const buildAttrs = buildMatch?.[1] ?? '';
 
+  // Anchor on whitespace so "className" does not match inside "ascendClassName"
   const getAttr = (name: string): string | null => {
-    const match = new RegExp(`${name}="([^"]*)"`, 'i').exec(buildAttrs);
-    return match?.[1] ?? null;
+    const match = new RegExp(`(?:^|\\s)${name}="([^"]*)"`, 'i').exec(buildAttrs);
+    return match?.[1] != null ? decodeXmlEntities(match[1]) : null;
   };
 
   const metadata: PobBuildMetadata = {
@@ -611,12 +697,12 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
     let itemMatch;
     while ((itemMatch = itemRegex.exec(itemsBlock)) !== null) {
       const itemId = parseInt(itemMatch[1]!, 10);
-      const itemText = itemMatch[2]!
+      const rawItemText = itemMatch[2]!
         .replace(/<!?\[CDATA\[/g, '')
         .replace(/\]\]>/g, '')
         .replace(/<ModRange[^>]*\/>/gi, '') // Strip PoB2 ModRange elements
-        .replace(/<[^>]+>/g, '') // Strip any remaining XML tags
-        .trim();
+        .replace(/<[^>]+>/g, ''); // Strip any remaining XML tags
+      const itemText = decodeXmlEntities(rawItemText).trim();
       const slot = slotAssignments.get(itemId) ?? `Item ${itemId}`;
       const parsed = parseItemText(itemText, slot);
       if (parsed) {
@@ -638,8 +724,8 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
       const content = skillMatch[2] || '';
 
       const getLabelAttr = (name: string): string | null => {
-        const match = new RegExp(`${name}="([^"]*)"`, 'i').exec(attrs);
-        return match?.[1] ?? null;
+        const match = new RegExp(`(?:^|\\s)${name}="([^"]*)"`, 'i').exec(attrs);
+        return match?.[1] != null ? decodeXmlEntities(match[1]) : null;
       };
 
       const enabled = getLabelAttr('enabled') !== 'false';
@@ -652,8 +738,8 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
       while ((gemMatch = gemRegex.exec(content)) !== null) {
         const gemAttrs = gemMatch[1]!;
         const getGemAttr = (name: string): string | null => {
-          const match = new RegExp(`${name}="([^"]*)"`, 'i').exec(gemAttrs);
-          return match?.[1] ?? null;
+          const match = new RegExp(`(?:^|\\s)${name}="([^"]*)"`, 'i').exec(gemAttrs);
+          return match?.[1] != null ? decodeXmlEntities(match[1]) : null;
         };
 
         // Prefer nameSpec for friendly name, fall back to gemId (metadata path)
@@ -711,9 +797,18 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
       const versionMatch = /treeVersion="([^"]+)"/i.exec(specAttrs);
       if (versionMatch) treeVersion = versionMatch[1]!;
 
-      // Extract URL with encoded nodes
+      // PoB2 stores allocated nodes as a comma-separated "nodes" attribute
+      const nodesAttr = /(?:^|\s)nodes="([^"]*)"/i.exec(specAttrs)?.[1];
+      if (nodesAttr) {
+        allocatedNodes = nodesAttr
+          .split(',')
+          .map((n) => parseInt(n.trim(), 10))
+          .filter((n) => Number.isFinite(n) && n > 0);
+      }
+
+      // Older exports: URL with encoded nodes
       const urlMatch = /<URL>([\s\S]*?)<\/URL>/i.exec(specContent);
-      if (urlMatch) {
+      if (allocatedNodes.length === 0 && urlMatch) {
         allocatedNodes = parseTreeSpec(urlMatch[1]!.trim());
       }
       break;

@@ -52,6 +52,9 @@ export interface BuildLeagueEntry {
   leagueUrl: string;
   total: number;
   status: number;
+  category?: number;
+  hardcore?: boolean;
+  frozen?: boolean;
   statistics: BuildClassStatistic[];
 }
 
@@ -143,4 +146,49 @@ export async function getNinjaItemOverview(
   });
 
   return { lines };
+}
+
+// ─── Current league detection ─────────────────────────────────────────
+
+/** Build-index league entry fields used for current-league detection. */
+export interface LeagueIndexEntry {
+  leagueName: string;
+  total: number;
+  status?: number;
+  category?: number;
+  hardcore?: boolean;
+  frozen?: boolean;
+}
+
+/**
+ * Pick the current trade challenge league from poe.ninja's build index:
+ * category 0 (challenge), softcore, not SSF, not frozen, most characters.
+ * @returns League display name, or null if none qualifies
+ */
+export function pickCurrentLeague(entries: LeagueIndexEntry[]): string | null {
+  const candidates = entries.filter(
+    (e) =>
+      e.category === 0 &&
+      !e.hardcore &&
+      !e.frozen &&
+      (e.status ?? 0) === 0 &&
+      !/\bssf\b/i.test(e.leagueName),
+  );
+  if (candidates.length === 0) return null;
+  return candidates.reduce((a, b) => (b.total > a.total ? b : a)).leagueName;
+}
+
+/**
+ * Detect the current trade challenge league from poe.ninja.
+ * @param timeoutMs - Give up after this long so server startup is never blocked for long
+ * @returns League display name, or null on failure/timeout
+ */
+export async function detectCurrentLeague(timeoutMs = 5000): Promise<string | null> {
+  const timeout = new Promise<null>((resolve) => {
+    setTimeout(() => resolve(null), timeoutMs).unref?.();
+  });
+  const detect = getNinjaBuildIndex()
+    .then((index) => pickCurrentLeague(index.leagueBuilds))
+    .catch(() => null);
+  return Promise.race([detect, timeout]);
 }

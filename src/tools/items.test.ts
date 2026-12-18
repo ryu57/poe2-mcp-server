@@ -6,12 +6,12 @@ vi.mock('../services/api.js', async (importOriginal) => {
   return { ...actual, getNinjaExchangeOverview: vi.fn() };
 });
 
-vi.mock('../services/poe2scout.js', () => ({
-  searchPoe2scoutUniques: vi.fn(),
+vi.mock('../services/uniques.js', () => ({
+  searchUniquePrices: vi.fn(),
 }));
 
 import { getNinjaExchangeOverview } from '../services/api.js';
-import { searchPoe2scoutUniques } from '../services/poe2scout.js';
+import { searchUniquePrices } from '../services/uniques.js';
 import { registerItemTools } from './items.js';
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{
@@ -113,8 +113,8 @@ describe('poe2_item_price', () => {
     expect(result.content[0]!.text).toContain('No items found');
   });
 
-  it('finds unique items via poe2scout by partial name match', async () => {
-    vi.mocked(searchPoe2scoutUniques).mockResolvedValue([
+  it('finds unique items via poe.ninja uniques by partial name match', async () => {
+    vi.mocked(searchUniquePrices).mockResolvedValue([
       {
         name: "Kaom's Heart",
         baseType: 'Glorious Plate',
@@ -133,12 +133,12 @@ describe('poe2_item_price', () => {
 
     expect(result.content[0]!.text).toContain("Kaom's Heart");
     expect(result.content[0]!.text).not.toContain('No items found');
-    expect(searchPoe2scoutUniques).toHaveBeenCalledWith('armour', 'kaom', 'Standard');
+    expect(searchUniquePrices).toHaveBeenCalledWith('armour', 'kaom', 'Standard');
   });
 
-  it('searches exchange types via poe.ninja and unique types via poe2scout when type is omitted', async () => {
+  it('searches exchange types via poe.ninja and unique types via poe.ninja uniques when type is omitted', async () => {
     vi.mocked(getNinjaExchangeOverview).mockResolvedValue(mockExchangeResponse([]));
-    vi.mocked(searchPoe2scoutUniques).mockResolvedValue([]);
+    vi.mocked(searchUniquePrices).mockResolvedValue([]);
 
     await handler({ name: 'test', league: 'Standard' });
 
@@ -146,16 +146,16 @@ describe('poe2_item_price', () => {
     expect(ninjaCalledTypes).toContain('Currency');
     expect(ninjaCalledTypes).not.toContain('UniqueArmour');
 
-    const scoutCalledCategories = vi.mocked(searchPoe2scoutUniques).mock.calls.map((c) => c[0]);
-    expect(scoutCalledCategories).toContain('armour');
-    expect(scoutCalledCategories).toContain('weapon');
-    expect(scoutCalledCategories).toContain('accessory');
-    expect(scoutCalledCategories).toContain('jewel');
-    expect(scoutCalledCategories).toContain('flask');
+    const uniqueCalledCategories = vi.mocked(searchUniquePrices).mock.calls.map((c) => c[0]);
+    expect(uniqueCalledCategories).toContain('armour');
+    expect(uniqueCalledCategories).toContain('weapon');
+    expect(uniqueCalledCategories).toContain('accessory');
+    expect(uniqueCalledCategories).toContain('jewel');
+    expect(uniqueCalledCategories).toContain('flask');
   });
 
-  it('returns unique item with chaos value in results via poe2scout', async () => {
-    vi.mocked(searchPoe2scoutUniques).mockResolvedValue([
+  it('returns unique item with chaos value in results via poe.ninja uniques', async () => {
+    vi.mocked(searchUniquePrices).mockResolvedValue([
       {
         name: "Atziri's Disdain",
         baseType: 'Onyx Amulet',
@@ -178,7 +178,7 @@ describe('poe2_item_price', () => {
   });
 
   it('includes all item types in no-results message', async () => {
-    vi.mocked(searchPoe2scoutUniques).mockResolvedValue([]);
+    vi.mocked(searchUniquePrices).mockResolvedValue([]);
 
     const result = await handler({
       name: 'nonexistent_xyz',
@@ -190,8 +190,8 @@ describe('poe2_item_price', () => {
     expect(result.content[0]!.text).toContain('UniqueFlask');
   });
 
-  it('silently skips poe2scout errors for unique types', async () => {
-    vi.mocked(searchPoe2scoutUniques).mockRejectedValue(new Error('Network error'));
+  it('silently skips poe.ninja uniques errors for unique types', async () => {
+    vi.mocked(searchUniquePrices).mockRejectedValue(new Error('Network error'));
 
     const result = await handler({
       name: 'test',

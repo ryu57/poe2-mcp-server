@@ -14,12 +14,15 @@ import {
   type PobToolOptions,
   type PobBuild,
   type PobItem,
+  extractPoeNinjaCharacterRef,
+  fetchCharacterPobCode,
+  characterProfileUrl,
 } from '../services/api.js';
 
 /**
  * Format a PobBuild to markdown for LLM consumption.
  */
-function formatBuildMarkdown(build: PobBuild, source: string): string {
+export function formatBuildMarkdown(build: PobBuild, source: string): string {
   const lines: string[] = [];
 
   // Header
@@ -88,6 +91,9 @@ function formatBuildMarkdown(build: PobBuild, source: string): string {
       if (item.energyShield > 0) defences.push(`${item.energyShield} ES`);
       const defStr = defences.length > 0 ? ` [${defences.join(', ')}]` : '';
       lines.push(`- **${item.slot}:** ${name} (${item.rarity})${defStr}`);
+      if (item.name) lines.push(`  - Base: ${item.base}, item level ${item.itemLevel}`);
+      for (const mod of item.implicits) lines.push(`  - (implicit) ${mod}`);
+      for (const mod of item.explicits) lines.push(`  - ${mod}`);
     }
   }
   lines.push('');
@@ -144,6 +150,7 @@ export function registerPobTools(server: McpServer, options?: PobToolOptions): v
 Accepts:
 - pobb.in URL (e.g., "https://pobb.in/abc123" or just "pobb.in/abc123")
 - poe.ninja PoB URL (e.g., "https://poe.ninja/poe2/pob/19f0c" or "pob2://poeninja/19f0c")
+- poe.ninja character page URL (e.g., "https://poe.ninja/poe2/builds/<league>/character/<Account-1234>/<Name>" or "https://poe.ninja/poe2/profile/<Account-1234>/<league>/character/<Name>")
 - Local build filename (e.g., "MyBuild" or "MyBuild.xml")
 
 IMPORTANT: Do NOT paste raw Base64 PoB export codes — they get corrupted in transit (chat silently drops/alters characters in long strings). Instead, ask the user to upload the code to pobb.in or poe.ninja first, or use their local build filename.
@@ -181,6 +188,13 @@ Examples:
           const pobCode = await fetchPobbinCode(pobbinId);
           const xml = decodePobCode(pobCode);
           build = parsePobXml(xml, 'code');
+        }
+        // Check poe.ninja character page URL
+        else if (extractPoeNinjaCharacterRef(input)) {
+          const ref = extractPoeNinjaCharacterRef(input)!;
+          source = characterProfileUrl(ref);
+          const pobCode = await fetchCharacterPobCode(ref);
+          build = parsePobXml(decodePobCode(pobCode), 'code');
         }
         // Check poe.ninja PoB URL
         else {
@@ -360,6 +374,7 @@ You can specify a custom path with the --pob2-path CLI flag when starting the se
 Accepts any combination of:
 - pobb.in URL (e.g., "pobb.in/abc123")
 - poe.ninja PoB URL (e.g., "poe.ninja/poe2/pob/19f0c")
+- poe.ninja character page URL — ladder ("poe.ninja/poe2/builds/<league>/character/<Account-1234>/<Name>") or profile ("poe.ninja/poe2/profile/<Account-1234>/<league>/character/<Name>"). Use this to compare a player's character (see poe2_character) against a ladder character.
 - Local build name (if local builds are available)
 
 IMPORTANT: Do NOT paste raw Base64 PoB export codes — they get corrupted in transit. Use URLs or local build names instead.
@@ -372,10 +387,14 @@ Examples:
       inputSchema: {
         current: z
           .string()
-          .describe('Current build: pobb.in URL, poe.ninja PoB URL, or local build name'),
+          .describe(
+            'Current build: pobb.in URL, poe.ninja PoB URL, poe.ninja character page URL, or local build name',
+          ),
         reference: z
           .string()
-          .describe('Reference build: pobb.in URL, poe.ninja PoB URL, or local build name'),
+          .describe(
+            'Reference build: pobb.in URL, poe.ninja PoB URL, poe.ninja character page URL, or local build name',
+          ),
       },
       annotations: {
         readOnlyHint: true,
@@ -396,6 +415,13 @@ Examples:
             const code = await fetchPobbinCode(pobbinId);
             const xml = decodePobCode(code);
             return parsePobXml(xml, 'code');
+          }
+
+          // Check poe.ninja character page URL
+          const characterRef = extractPoeNinjaCharacterRef(trimmed);
+          if (characterRef) {
+            const code = await fetchCharacterPobCode(characterRef);
+            return parsePobXml(decodePobCode(code), 'code');
           }
 
           // Check poe.ninja PoB URL

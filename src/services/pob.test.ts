@@ -9,6 +9,9 @@ import {
   parseItemText,
   parsePobXml,
   comparePobBuilds,
+  encodePasteId,
+  cleanModLine,
+  decodeXmlEntities,
   type PobBuild,
   type PobItem,
 } from './pob.js';
@@ -664,5 +667,139 @@ describe('comparePobBuilds', () => {
     const result = comparePobBuilds(build, build);
 
     expect(result.summary).toContain('match closely');
+  });
+});
+
+describe('encodePasteId', () => {
+  it.each([
+    { input: '19f0c', expected: '19f0c' },
+    { input: 'u/username/abc123', expected: 'u/username/abc123' },
+    {
+      input: 'profile/code/Portul-3251/conquerorsofwraeclast/Portullll',
+      expected: 'profile/code/Portul-3251/conquerorsofwraeclast/Portullll',
+    },
+    { input: 'profile/code/A B/league/Name', expected: 'profile/code/A%20B/league/Name' },
+    { input: 'profile/code/Acct%233251/l/N', expected: 'profile/code/Acct%233251/l/N' },
+    {
+      input: 'overview/code?account=heygyus-0416&name=Resurrect&overview=conquerors-of-wraeclast',
+      expected:
+        'overview/code?account=heygyus-0416&name=Resurrect&overview=conquerors-of-wraeclast',
+    },
+  ])('encodes "$input" segment by segment', ({ input, expected }) => {
+    expect(encodePasteId(input)).toBe(expected);
+  });
+});
+
+describe('cleanModLine', () => {
+  it.each([
+    { input: '+20 to Strength', expected: '+20 to Strength' },
+    { input: '{variant:1}+20 to Strength', expected: '+20 to Strength' },
+    { input: '{range:0.5}+20 to Strength', expected: '+20 to Strength' },
+    {
+      input: '{enchant}{rune}+26% to Chaos Resistance',
+      expected: '+26% to Chaos Resistance (rune)',
+    },
+    {
+      input: '{desecrated}Adds 89 to 135 Fire Damage',
+      expected: 'Adds 89 to 135 Fire Damage (desecrated)',
+    },
+    {
+      input: '{crafted}{fractured}+10% to Cold Resistance',
+      expected: '+10% to Cold Resistance (crafted, fractured)',
+    },
+    { input: '{tags:attack}', expected: '' },
+  ])('cleans "$input"', ({ input, expected }) => {
+    expect(cleanModLine(input)).toBe(expected);
+  });
+});
+
+describe('decodeXmlEntities', () => {
+  it('decodes named and numeric entities', () => {
+    expect(decodeXmlEntities('Gladiator&apos;s &amp; &quot;x&quot; &lt;&gt; &#39; &#x41;')).toBe(
+      `Gladiator's & "x" <> ' A`,
+    );
+  });
+
+  it('does not double-decode', () => {
+    expect(decodeXmlEntities('&amp;apos;')).toBe('&apos;');
+  });
+});
+
+describe('PoB2 / poe.ninja export format', () => {
+  const ninjaXml = `
+<PathOfBuilding>
+  <Build ascendClassName="Master at Arms" className="Duelist" level="78" mainSocketGroup="4"></Build>
+  <Items>
+    <Slot name="Helmet" itemId="1"/>
+    <Slot name="Body Armour" itemId="2"/>
+    <Item id="1">
+			Rarity: RARE
+Fate Corona
+Fierce Greathelm
+Unique ID: 07b8c19bcc9e914e
+Item Level: 60
+Quality: 0
+LevelReq: 51
+Implicits: 0
++188 to Armour
++15 to Strength
+			<ModRange id="1" range="0.5"/>
+		</Item>
+    <Item id="2">
+			Rarity: RARE
+Rift Shroud
+Gladiator Armour
+Base Type Id: Metadata/Items/Armours/BodyArmours/Foo
+Unique ID: cd5a6dd7
+Item Level: 60
+Quality: 2
+Sockets: S S
+Rune: Soul Core of Tacati
+Charm Slots: 1
+LevelReq: 58
+Implicits: 1
+{enchant}{rune}+26% to Chaos Resistance
++122 to maximum Life
+		</Item>
+  </Items>
+  <Skills>
+    <Skill enabled="true" label="Gladiator&apos;s Prowess"><Gem nameSpec="Gladiator&apos;s Prowess" enabled="true" level="20"/></Skill>
+  </Skills>
+  <Tree activeSpec="1">
+    <Spec ascendClassId="1" classId="3" masteryEffects="" nodes="635,1509,2394" treeVersion="1_0"><URL></URL></Spec>
+  </Tree>
+  <Config></Config>
+  <Notes></Notes>
+</PathOfBuilding>`;
+
+  it('does not confuse className with ascendClassName when ascendClassName comes first', () => {
+    const result = parsePobXml(ninjaXml, 'code');
+    expect(result.metadata.className).toBe('Duelist');
+    expect(result.metadata.ascendancy).toBe('Master at Arms');
+  });
+
+  it('skips metadata header lines and parses LevelReq/Quality without %', () => {
+    const result = parsePobXml(ninjaXml, 'code');
+    const helmet = result.items.find((i) => i.slot === 'Helmet')!;
+    expect(helmet.explicits).toEqual(['+188 to Armour', '+15 to Strength']);
+    expect(helmet.levelRequirement).toBe(51);
+    expect(helmet.itemLevel).toBe(60);
+
+    const body = result.items.find((i) => i.slot === 'Body Armour')!;
+    expect(body.quality).toBe(2);
+    expect(body.implicits).toEqual(['+26% to Chaos Resistance (rune)']);
+    expect(body.explicits).toEqual(['+122 to maximum Life']);
+  });
+
+  it('decodes XML entities in skill names', () => {
+    const result = parsePobXml(ninjaXml, 'code');
+    expect(result.skills[0]!.label).toBe("Gladiator's Prowess");
+    expect(result.skills[0]!.activeGem?.name).toBe("Gladiator's Prowess");
+  });
+
+  it('reads allocated nodes from the Spec nodes attribute', () => {
+    const result = parsePobXml(ninjaXml, 'code');
+    expect(result.tree.allocatedNodes).toEqual([635, 1509, 2394]);
+    expect(result.tree.version).toBe('1_0');
   });
 });

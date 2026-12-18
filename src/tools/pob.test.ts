@@ -8,6 +8,7 @@ vi.mock('../services/api.js', async (importOriginal) => {
     ...actual,
     fetchPobbinCode: vi.fn(),
     fetchPoeNinjaCode: vi.fn(),
+    fetchCharacterPobCode: vi.fn(),
     resolvePob2BuildsPath: vi.fn(),
     listPob2Builds: vi.fn(),
     readPob2Build: vi.fn(),
@@ -17,6 +18,7 @@ vi.mock('../services/api.js', async (importOriginal) => {
 import {
   fetchPobbinCode,
   fetchPoeNinjaCode,
+  fetchCharacterPobCode,
   resolvePob2BuildsPath,
   listPob2Builds,
   readPob2Build,
@@ -297,6 +299,38 @@ describe('poe2_pob_local_builds', () => {
 });
 
 describe('poe2_pob_compare', () => {
+  it('compares a profile character URL against a ladder character URL', async () => {
+    vi.mocked(resolvePob2BuildsPath).mockReturnValue(null);
+    vi.mocked(fetchPoeNinjaCode).mockClear();
+    vi.mocked(fetchCharacterPobCode).mockClear();
+    vi.mocked(fetchCharacterPobCode).mockResolvedValue(createMinimalPobCode());
+
+    const { mockServer, handlers } = createMockServer();
+    registerPobTools(mockServer);
+    const handler = handlers.get('poe2_pob_compare')!;
+
+    const result = await handler({
+      current:
+        'https://poe.ninja/poe2/profile/Portul-3251/conquerorsofwraeclast/character/Portullll',
+      reference:
+        'https://poe.ninja/poe2/builds/conquerorsofwraeclast/character/heygyus-0416/ResurrectEndlessFlame#i=0',
+    });
+
+    expect(fetchCharacterPobCode).toHaveBeenCalledWith({
+      account: 'Portul-3251',
+      leagueSlug: 'conquerorsofwraeclast',
+      character: 'Portullll',
+    });
+    expect(fetchCharacterPobCode).toHaveBeenCalledWith({
+      account: 'heygyus-0416',
+      leagueSlug: 'conquerorsofwraeclast',
+      character: 'ResurrectEndlessFlame',
+    });
+    expect(fetchPoeNinjaCode).not.toHaveBeenCalled();
+    expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toContain('Build Comparison');
+  });
+
   it('compares two pobb.in URLs', async () => {
     vi.mocked(resolvePob2BuildsPath).mockReturnValue(null);
     const pobCode = createMinimalPobCode();

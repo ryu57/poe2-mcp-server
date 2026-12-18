@@ -1,5 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { getNinjaExchangeOverview, getNinjaBuildIndex, getNinjaItemOverview } from './ninja.js';
+import {
+  getNinjaExchangeOverview,
+  getNinjaBuildIndex,
+  getNinjaItemOverview,
+  pickCurrentLeague,
+  detectCurrentLeague,
+} from './ninja.js';
 
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -239,5 +245,95 @@ describe('getNinjaItemOverview', () => {
     );
 
     await expect(getNinjaItemOverview('Standard', 'UniqueWeapon')).rejects.toThrow('HTTP 404');
+  });
+});
+
+describe('pickCurrentLeague', () => {
+  const entries = [
+    {
+      leagueName: 'Conquerors of Wraeclast',
+      total: 123953,
+      status: 0,
+      category: 0,
+      hardcore: false,
+      frozen: false,
+    },
+    {
+      leagueName: 'HC Conquerors of Wraeclast',
+      total: 6930,
+      status: 0,
+      category: 0,
+      hardcore: true,
+      frozen: false,
+    },
+    {
+      leagueName: 'SSF Conquerors of Wraeclast',
+      total: 5823,
+      status: 0,
+      category: 0,
+      hardcore: false,
+      frozen: false,
+    },
+    { leagueName: 'Standard', total: 465, status: 0, category: 1, hardcore: false, frozen: false },
+    {
+      leagueName: 'Big Private League (PL1)',
+      total: 999999,
+      status: 0,
+      category: 2,
+      hardcore: false,
+      frozen: false,
+    },
+  ];
+
+  it('picks the softcore trade challenge league', () => {
+    expect(pickCurrentLeague(entries)).toBe('Conquerors of Wraeclast');
+  });
+
+  it('ignores frozen leagues', () => {
+    const frozen = entries.map((e) =>
+      e.leagueName === 'Conquerors of Wraeclast' ? { ...e, frozen: true } : e,
+    );
+    expect(pickCurrentLeague(frozen)).toBeNull();
+  });
+
+  it('returns null when no challenge league exists', () => {
+    expect(pickCurrentLeague(entries.filter((e) => e.category !== 0))).toBeNull();
+  });
+});
+
+describe('detectCurrentLeague', () => {
+  it('returns the detected league from the build index', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            leagueBuilds: [
+              {
+                leagueName: 'New League',
+                leagueUrl: 'newleague',
+                total: 10,
+                status: 0,
+                category: 0,
+                hardcore: false,
+                frozen: false,
+                statistics: [],
+              },
+            ],
+          }),
+      }),
+    );
+    expect(await detectCurrentLeague()).toBe('New League');
+  });
+
+  it('returns null when the request fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+    expect(await detectCurrentLeague()).toBeNull();
+  });
+
+  it('returns null on timeout', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+    expect(await detectCurrentLeague(10)).toBeNull();
   });
 });

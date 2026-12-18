@@ -66,7 +66,7 @@ import {
   type SupportedLanguage,
 } from '../services/strings.js';
 import { resolveEnglishBaseType, type Poe2dbLang } from '../services/api.js';
-import { lookupUniquePriceFromScout } from '../services/poe2scout.js';
+import { lookupUniquePrice } from '../services/uniques.js';
 import {
   lookupBaseItem,
   lookupBaseItemByClass,
@@ -375,7 +375,7 @@ async function resolveBaseTypeName(
 /**
  * Orchestrate all enrichment lookups for a parsed item.
  * Uses RePoE datamined JSON for base stats and mod tiers.
- * Uses poe2scout for unique item pricing.
+ * Uses poe.ninja for unique item pricing.
  * Never throws — all errors are caught and result in partial/empty enrichment.
  */
 async function enrichItem(item: ParsedItem, league: string): Promise<ItemEnrichment> {
@@ -439,10 +439,10 @@ async function enrichItem(item: ParsedItem, league: string): Promise<ItemEnrichm
     }
   }
 
-  // Unique pricing (via poe2scout)
+  // Unique pricing (via poe.ninja)
   if (item.rarity === 'Unique' && item.name) {
     try {
-      const price = await lookupUniquePriceFromScout(item.name, item.itemClass, league);
+      const price = await lookupUniquePrice(item.name, item.itemClass, league);
       if (price && (price.chaos > 0 || price.volume > 0)) {
         enrichment.uniquePrice = price;
       }
@@ -523,7 +523,7 @@ function formatEnrichmentSection(enrichment: ItemEnrichment, item: ParsedItem): 
     hasContent = true;
   }
 
-  // Unique pricing (from poe2scout)
+  // Unique pricing (from poe.ninja)
   if (item.rarity === 'Unique') {
     const displayName = item.name ?? item.baseType;
     if (enrichment.uniquePrice) {

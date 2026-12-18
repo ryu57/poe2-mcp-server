@@ -5,8 +5,8 @@ vi.mock('../services/api.js', () => ({
   resolveEnglishBaseType: vi.fn(),
 }));
 
-vi.mock('../services/poe2scout.js', () => ({
-  lookupUniquePriceFromScout: vi.fn(),
+vi.mock('../services/uniques.js', () => ({
+  lookupUniquePrice: vi.fn(),
 }));
 
 vi.mock('../services/repoe.js', () => ({
@@ -16,9 +16,10 @@ vi.mock('../services/repoe.js', () => ({
 }));
 
 import { resolveEnglishBaseType } from '../services/api.js';
-import { lookupUniquePriceFromScout } from '../services/poe2scout.js';
+import { lookupUniquePrice } from '../services/uniques.js';
 import { lookupBaseItem, lookupBaseItemByClass, matchAllModTiers } from '../services/repoe.js';
 import { registerItemParserTools } from './item.js';
+import { DEFAULT_LEAGUE } from '../constants.js';
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{
   isError?: boolean;
@@ -3035,7 +3036,7 @@ Soul Core of Tacati
     beforeEach(() => {
       vi.mocked(lookupBaseItem).mockReset();
       vi.mocked(matchAllModTiers).mockReset().mockResolvedValue([]);
-      vi.mocked(lookupUniquePriceFromScout).mockReset();
+      vi.mocked(lookupUniquePrice).mockReset();
     });
 
     function setupBaseItemMock(overrides: Record<string, unknown> = {}) {
@@ -3079,7 +3080,7 @@ Soul Core of Tacati
     }
 
     function setupScoutMock(chaos: number, volume: number) {
-      vi.mocked(lookupUniquePriceFromScout).mockResolvedValue({ chaos, volume });
+      vi.mocked(lookupUniquePrice).mockResolvedValue({ chaos, volume });
     }
 
     const rareBodyArmour = `Item Class: Body Armours
@@ -3177,8 +3178,8 @@ Item Level: 30
         expect(result.content[0]!.text).toContain('## Storm Shell');
       });
 
-      it('does not break parsing when poe2scout fails', async () => {
-        vi.mocked(lookupUniquePriceFromScout).mockRejectedValue(new Error('Network error'));
+      it('does not break parsing when poe.ninja fails', async () => {
+        vi.mocked(lookupUniquePrice).mockRejectedValue(new Error('Network error'));
 
         const result = await handler({ text: uniqueRing, enrich: true });
 
@@ -3186,16 +3187,12 @@ Item Level: 30
         expect(result.content[0]!.text).not.toContain('**Price:**');
       });
 
-      it('passes league to poe2scout lookup', async () => {
+      it('passes league to poe.ninja lookup', async () => {
         setupScoutMock(150, 25);
 
         await handler({ text: uniqueRing, enrich: true, league: 'Test League' });
 
-        expect(lookupUniquePriceFromScout).toHaveBeenCalledWith(
-          'Circle of Guilt',
-          'Rings',
-          'Test League',
-        );
+        expect(lookupUniquePrice).toHaveBeenCalledWith('Circle of Guilt', 'Rings', 'Test League');
       });
 
       it('uses default league when not specified', async () => {
@@ -3203,11 +3200,7 @@ Item Level: 30
 
         await handler({ text: uniqueRing, enrich: true });
 
-        expect(lookupUniquePriceFromScout).toHaveBeenCalledWith(
-          'Circle of Guilt',
-          'Rings',
-          'Dawn of the Hunt',
-        );
+        expect(lookupUniquePrice).toHaveBeenCalledWith('Circle of Guilt', 'Rings', DEFAULT_LEAGUE);
       });
     });
 
@@ -3236,38 +3229,38 @@ Item Level: 30
       });
     });
 
-    describe('poe2scout category mapping', () => {
-      it('calls poe2scout for unique body armour', async () => {
+    describe('poe.ninja category mapping', () => {
+      it('calls poe.ninja for unique body armour', async () => {
         setupBaseItemMock({ name: 'Glorious Plate', baseArmour: 500, baseEs: null });
         setupScoutMock(500, 50);
 
         await handler({ text: uniqueBodyArmour, enrich: true });
 
-        expect(lookupUniquePriceFromScout).toHaveBeenCalledWith(
+        expect(lookupUniquePrice).toHaveBeenCalledWith(
           "Kaom's Heart",
           'Body Armours',
           expect.any(String),
         );
       });
 
-      it('calls poe2scout for unique ring', async () => {
+      it('calls poe.ninja for unique ring', async () => {
         setupScoutMock(150, 25);
 
         await handler({ text: uniqueRing, enrich: true });
 
-        expect(lookupUniquePriceFromScout).toHaveBeenCalledWith(
+        expect(lookupUniquePrice).toHaveBeenCalledWith(
           'Circle of Guilt',
           'Rings',
           expect.any(String),
         );
       });
 
-      it('does not call poe2scout for non-unique items', async () => {
+      it('does not call poe.ninja for non-unique items', async () => {
         setupBaseItemMock();
 
         await handler({ text: rareBodyArmour, enrich: true });
 
-        expect(lookupUniquePriceFromScout).not.toHaveBeenCalled();
+        expect(lookupUniquePrice).not.toHaveBeenCalled();
       });
     });
 
@@ -3501,7 +3494,7 @@ Item Level: 38
     });
 
     describe('unique pricing', () => {
-      it('renders price when poe2scout returns a match', async () => {
+      it('renders price when poe.ninja returns a match', async () => {
         setupBaseItemMock({ name: 'Sapphire Ring', itemClass: 'Ring', tags: ['ring', 'default'] });
         setupScoutMock(150, 25);
 
@@ -3513,16 +3506,16 @@ Item Level: 38
         expect(output).toContain('vol: 25');
       });
 
-      it('omits price line when poe2scout returns null', async () => {
-        vi.mocked(lookupUniquePriceFromScout).mockResolvedValue(null);
+      it('omits price line when poe.ninja returns null', async () => {
+        vi.mocked(lookupUniquePrice).mockResolvedValue(null);
 
         const result = await handler({ text: uniqueRing, enrich: true });
 
         expect(result.content[0]!.text).not.toContain('**Price:**');
       });
 
-      it('omits price line when poe2scout throws', async () => {
-        vi.mocked(lookupUniquePriceFromScout).mockRejectedValue(new Error('Network error'));
+      it('omits price line when poe.ninja throws', async () => {
+        vi.mocked(lookupUniquePrice).mockRejectedValue(new Error('Network error'));
 
         const result = await handler({ text: uniqueRing, enrich: true });
 
@@ -3557,7 +3550,7 @@ Item Level: 38
       });
 
       it('omits price for 0-value items', async () => {
-        vi.mocked(lookupUniquePriceFromScout).mockResolvedValue({ chaos: 0, volume: 0 });
+        vi.mocked(lookupUniquePrice).mockResolvedValue({ chaos: 0, volume: 0 });
 
         const result = await handler({ text: uniqueRing, enrich: true });
 

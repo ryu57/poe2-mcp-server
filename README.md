@@ -6,21 +6,22 @@ All data is sourced from **public APIs only**. No API keys, no GGG OAuth registr
 
 ## Tools
 
-| Tool                    | Description                                                                      | Source                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `poe2_currency_prices`  | Current exchange rates for all currencies                                        | [poe.ninja](https://poe.ninja/poe2)                                                             |
-| `poe2_currency_check`   | Look up a specific currency by name                                              | [poe.ninja](https://poe.ninja/poe2)                                                             |
-| `poe2_item_price`       | Price check items across exchange and unique categories                          | [poe.ninja](https://poe.ninja/poe2) / [poe2scout](https://poe2scout.com/)                       |
-| `poe2_exchange_top`     | Most valuable items by exchange category                                         | [poe.ninja](https://poe.ninja/poe2)                                                             |
-| `poe2_wiki_search`      | Search the PoE 2 community wiki                                                  | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
-| `poe2_wiki_page`        | Retrieve full wiki article content                                               | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
-| `poe2_db_lookup`        | Datamined game data: gems, mods, items, translations                             | [poe2db.tw](https://poe2db.tw/)                                                                 |
-| `poe2_meta_builds`      | Ladder class distribution with percentages and trends                            | [poe.ninja](https://poe.ninja/poe2)                                                             |
-| `poe2_log_summary`      | Parse local game logs: zones, sessions, player events                            | Local logs                                                                                      |
-| `poe2_pob_decode`       | Decode builds from pobb.in, poe.ninja, or local files                            | [pobb.in](https://pobb.in/) / [poe.ninja](https://poe.ninja/poe2/pob) / local                   |
-| `poe2_pob_local_builds` | List saved PoB2 builds from local filesystem                                     | Local PoB2                                                                                      |
-| `poe2_pob_compare`      | Compare two builds to identify gear/skill differences                            | [pobb.in](https://pobb.in/) / [poe.ninja](https://poe.ninja/poe2/pob) / local                   |
-| `poe2_parse_item`       | Parse item clipboard text with enrichment (mod tiers, base stats, unique prices) | Client-side + [RePoE](https://repoe-fork.github.io/poe2/) + [poe2scout](https://poe2scout.com/) |
+| Tool                    | Description                                                                         | Source                                                                                          |
+| ----------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `poe2_currency_prices`  | Current exchange rates for all currencies                                           | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_currency_check`   | Look up a specific currency by name                                                 | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_item_price`       | Price check items across exchange and unique categories                             | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_exchange_top`     | Most valuable items by exchange category                                            | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_wiki_search`      | Search the PoE 2 community wiki                                                     | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
+| `poe2_wiki_page`        | Retrieve full wiki article content                                                  | [poe2wiki.net](https://www.poe2wiki.net/)                                                       |
+| `poe2_db_lookup`        | Datamined game data: gems, mods, items, translations                                | [poe2db.tw](https://poe2db.tw/)                                                                 |
+| `poe2_meta_builds`      | Ladder class distribution with percentages and trends                               | [poe.ninja](https://poe.ninja/poe2)                                                             |
+| `poe2_log_summary`      | Parse local game logs: zones, sessions, player events                               | Local logs                                                                                      |
+| `poe2_character`        | Look up any public character by account + name: gear with mods, skills, tree        | [poe.ninja](https://poe.ninja/poe2) (PoB export)                                                |
+| `poe2_pob_decode`       | Decode builds from pobb.in, poe.ninja (pastes or character pages), or local files   | [pobb.in](https://pobb.in/) / [poe.ninja](https://poe.ninja/poe2/pob) / local                   |
+| `poe2_pob_local_builds` | List saved PoB2 builds from local filesystem                                        | Local PoB2                                                                                      |
+| `poe2_pob_compare`      | Compare two builds (e.g. your character vs a ladder character) for gear/skill diffs | [pobb.in](https://pobb.in/) / [poe.ninja](https://poe.ninja/poe2/pob) / local                   |
+| `poe2_parse_item`       | Parse item clipboard text with enrichment (mod tiers, base stats, unique prices)    | Client-side + [RePoE](https://repoe-fork.github.io/poe2/) + [poe.ninja](https://poe.ninja/poe2) |
 
 ## Requirements
 
@@ -116,7 +117,7 @@ Override the default league used by all price/economy tools via `--league`:
 ]
 ```
 
-When not specified, defaults to the current challenge league (`Dawn of the Hunt`). The AI agent can still pass any league name per-request — this only changes the fallback.
+When not specified, the server detects the current softcore trade challenge league from poe.ninja at startup (falling back to `FALLBACK_LEAGUE` in `src/constants.ts` if detection fails). The AI agent can still pass any league name per-request — this only changes the fallback.
 
 ### Claude Code
 
@@ -127,14 +128,16 @@ claude mcp add poe2 node /absolute/path/to/poe2-mcp-server/dist/index.js
 With custom game path:
 
 ```bash
-claude mcp add poe2 node /path/to/poe2-mcp-server/dist/index.js --poe2-path "/path/to/Path of Exile 2"
+claude mcp add poe2 -- node /path/to/poe2-mcp-server/dist/index.js --poe2-path "/path/to/Path of Exile 2"
 ```
 
 With custom league:
 
 ```bash
-claude mcp add poe2 node /path/to/poe2-mcp-server/dist/index.js --league "Standard"
+claude mcp add poe2 -- node /path/to/poe2-mcp-server/dist/index.js --league "Standard"
 ```
+
+The `--` separates `claude mcp add` options from the server's own arguments; without it, `claude` rejects `--league` and `--poe2-path` as unknown options. On Windows PowerShell 5.1, which drops `--` when calling scripts, run the command from `cmd /c` or Git Bash.
 
 ### MCP Inspector
 
@@ -293,7 +296,7 @@ The enrichment section contains:
 - **Mod tier table** — each explicit mod with Tier (T1/8 = best of 8 tiers), value range,
   prefix/suffix classification, and best tier available at the item's ilvl
 - **Open slots** — how many prefix/suffix slots remain for crafting
-- **Unique pricing** — chaos value from poe2scout.com (when available)
+- **Unique pricing** — chaos value from poe.ninja (most-listed variant)
 
 Use this data to give specific verdicts:
 
@@ -383,15 +386,16 @@ If the player uses a non-English game client:
 
 ## Supported Leagues
 
-Default league: **Dawn of the Hunt**. Configurable via `--league` CLI argument or by editing `FALLBACK_LEAGUE` in `src/constants.ts`. The AI agent can override per-request.
+Default league: the current softcore trade challenge league, detected from poe.ninja at startup. Override with the `--league` CLI argument; `FALLBACK_LEAGUE` in `src/constants.ts` is used if detection fails. The AI agent can override per-request.
 
-| League           | Name (case-sensitive)                     |
-| ---------------- | ----------------------------------------- |
-| Softcore Trade   | `Dawn of the Hunt`                        |
-| Hardcore         | `HC Dawn of the Hunt`                     |
-| Previous leagues | `Fate of the Vaal`, `Rise of the Abyssal` |
-| Permanent SC     | `Standard`                                |
-| Permanent HC     | `Hardcore`                                |
+| League           | Name (case-sensitive)               |
+| ---------------- | ----------------------------------- |
+| Softcore Trade   | `Conquerors of Wraeclast`           |
+| Hardcore         | `HC Conquerors of Wraeclast`        |
+| SSF              | `SSF Conquerors of Wraeclast`       |
+| Previous leagues | `Forbidden Rites`, `Runes of Aldur` |
+| Permanent SC     | `Standard`                          |
+| Permanent HC     | `Hardcore`                          |
 
 ## Architecture
 
@@ -403,8 +407,9 @@ poe2-mcp-server/
 │   ├── services/
 │   │   ├── api.ts                  # Barrel re-export for all service modules
 │   │   ├── http.ts                 # HTTP client, RateLimiter, User-Agent
-│   │   ├── ninja.ts                # poe.ninja exchange & build APIs
-│   │   ├── poe2scout.ts            # poe2scout.com unique item pricing API
+│   │   ├── ninja.ts                # poe.ninja exchange & build APIs, current-league detection
+│   │   ├── uniques.ts              # poe.ninja unique item pricing (cached)
+│   │   ├── character.ts            # Character lookup via poe.ninja PoB export
 │   │   ├── poe2db.ts               # poe2db.tw HTML parsing & translation cache
 │   │   ├── wiki.ts                 # poe2wiki.net MediaWiki API
 │   │   ├── strings.ts              # 11-language keyword mappings for item parsing
@@ -418,7 +423,8 @@ poe2-mcp-server/
 │       ├── wiki.ts                 # Wiki search & poe2db lookup
 │       ├── builds.ts               # Meta build overview
 │       ├── logfile.ts              # Local logs parser
-│       └── pob.ts                  # Path of Building integration
+│       ├── pob.ts                  # Path of Building integration
+│       └── character.ts            # Character lookup tool
 ├── dist/                           # Compiled output (npm run build)
 ├── package.json
 ├── tsconfig.json
@@ -431,12 +437,13 @@ poe2-mcp-server/
 | ---------------------------------------------------------- | ---- | ------------------ | ---------------- |
 | [poe.ninja](https://poe.ninja/poe2) PoE2 Exchange API      | None | ~12 req / 5 min    | ~1 hour          |
 | [poe.ninja](https://poe.ninja/poe2) PoE2 Build Index API   | None | ~12 req / 5 min    | ~1 hour          |
-| [poe2scout.com](https://poe2scout.com/) Unique Item API    | None | ~10 req / min      | ~1 hour          |
+| [poe.ninja](https://poe.ninja/poe2) PoE2 Unique Item API   | None | ~12 req / 5 min    | ~1 hour          |
 | [poe2wiki.net](https://www.poe2wiki.net/) MediaWiki API    | None | Standard MW limits | Community-driven |
 | [RePoE](https://repoe-fork.github.io/poe2/) Datamined JSON | None | ~5 req / min       | Each patch       |
 | [poe2db.tw](https://poe2db.tw/)                            | None | ~15 req / min      | Each patch       |
 | [pobb.in](https://pobb.in/) PoB paste service              | None | ~10 req / min      | On-demand        |
 | [poe.ninja](https://poe.ninja/poe2/pob) PoB paste hosting  | None | ~12 req / 5 min    | On-demand        |
+| [poe.ninja](https://poe.ninja/poe2) Character PoB export   | None | ~12 req / 5 min    | On-demand        |
 | Local `Client.txt` / `LatestClient.txt`                    | None | N/A (local file)   | Real-time        |
 | Local PoB2 Builds directory                                | None | N/A (local file)   | Real-time        |
 

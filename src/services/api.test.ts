@@ -21,10 +21,13 @@ import {
   comparePobBuilds,
   parsePoe2dbHtml,
   formatPoe2dbSections,
-  searchPoe2scoutUniques,
-  lookupUniquePriceFromScout,
-  mapItemClassToScoutCategory,
-  getPoe2scoutUniques,
+  searchUniquePrices,
+  lookupUniquePrice,
+  mapItemClassToUniqueCategory,
+  getNinjaUniqueOverview,
+  normalizeAccountName,
+  extractPoeNinjaCharacterRef,
+  fetchCharacterPobCode,
 } from './api.js';
 
 describe('api.ts barrel re-exports', () => {
@@ -50,10 +53,13 @@ describe('api.ts barrel re-exports', () => {
     { name: 'comparePobBuilds', value: comparePobBuilds },
     { name: 'parsePoe2dbHtml', value: parsePoe2dbHtml },
     { name: 'formatPoe2dbSections', value: formatPoe2dbSections },
-    { name: 'searchPoe2scoutUniques', value: searchPoe2scoutUniques },
-    { name: 'lookupUniquePriceFromScout', value: lookupUniquePriceFromScout },
-    { name: 'mapItemClassToScoutCategory', value: mapItemClassToScoutCategory },
-    { name: 'getPoe2scoutUniques', value: getPoe2scoutUniques },
+    { name: 'searchUniquePrices', value: searchUniquePrices },
+    { name: 'lookupUniquePrice', value: lookupUniquePrice },
+    { name: 'mapItemClassToUniqueCategory', value: mapItemClassToUniqueCategory },
+    { name: 'getNinjaUniqueOverview', value: getNinjaUniqueOverview },
+    { name: 'normalizeAccountName', value: normalizeAccountName },
+    { name: 'extractPoeNinjaCharacterRef', value: extractPoeNinjaCharacterRef },
+    { name: 'fetchCharacterPobCode', value: fetchCharacterPobCode },
   ])('re-exports $name as a function', ({ value }) => {
     expect(typeof value).toBe('function');
   });
