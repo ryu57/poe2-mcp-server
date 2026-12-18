@@ -7,6 +7,7 @@ import {
   resolveLeagueSlug,
   fetchCharacterPobCode,
   characterProfileUrl,
+  withResolvedPassives,
   type CharacterRef,
 } from '../services/api.js';
 import { DEFAULT_LEAGUE, LeagueSchema } from '../constants.js';
@@ -20,8 +21,8 @@ export function registerCharacterTools(server: McpServer): void {
       title: 'PoE2 Character Lookup',
       description: `Look up a Path of Exile 2 character by account and character name.
 
-Fetches the character's current build (equipment with all mods, skills with supports,
-passive tree summary) from poe.ninja's Path of Building export. Works for any character
+Fetches the character's current build (calculated stats such as life, defences, resistances and
+DPS, equipment with all mods, skills with supports, named passives) from poe.ninja's Path of Building export. Works for any character
 on a public profile, including low-level characters that are not on the poe.ninja builds ladder.
 
 Args:
@@ -73,7 +74,7 @@ Examples:
         };
 
         const code = await fetchCharacterPobCode(ref);
-        const build = parsePobXml(decodePobCode(code), 'code');
+        const build = await withResolvedPassives(parsePobXml(decodePobCode(code), 'code'));
         const profileUrl = characterProfileUrl(ref);
 
         const header = [

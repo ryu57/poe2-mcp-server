@@ -89,15 +89,30 @@ export interface PobPassiveTree {
   activeSpec: number;
   allocatedNodes: number[];
   masteryEffects: Array<{ nodeId: number; effectId: number }>;
+  /** Chosen effect ID of multiple-choice passives, by node ID. */
+  chosenEffects: Record<number, number>;
+  /** Chosen attribute of "+5 to any Attribute" passives, by node ID. */
+  attributeNodes: Record<number, string>;
+  /** Weapon set number of passives that only apply to one set, by node ID. */
+  weaponSetNodes: Record<number, number>;
 }
 
-/** Resolved passive tree with readable names (requires tree data). */
+/** A named keystone or notable. */
+export interface PobResolvedPassive {
+  name: string;
+  stats: string[];
+  weaponSet: number | null;
+}
+
+/** Passive tree with readable names (requires tree data, see passives.ts). */
 export interface PobResolvedTree {
-  version: string;
-  allocatedCount: number;
-  keystones: string[];
-  notables: string[];
-  masteries: Array<{ node: string; effect: string }>;
+  ascendancy: PobResolvedPassive[];
+  keystones: PobResolvedPassive[];
+  notables: PobResolvedPassive[];
+  /** Stats of small passives, with how many allocated nodes grant each. */
+  small: Array<{ stat: string; count: number }>;
+  jewelSockets: number;
+  unknownNodes: number;
 }
 
 /** Configuration flags from PoB XML <Config>. */
@@ -110,6 +125,8 @@ export interface PobBuild {
   skills: PobSkillGroup[];
   tree: PobPassiveTree;
   resolvedTree: PobResolvedTree | null;
+  /** Stats calculated by PoB when the build was exported, e.g. Life or TotalEHP. */
+  stats: Record<string, number>;
   config: PobConfig;
   notes: string;
   xmlSource: 'code' | 'file';
@@ -128,6 +145,10 @@ export interface PobTreeDiff {
   missingNodes: string[];
   extraNodes: string[];
   matchingKeystones: string[];
+  /** Keystones, notables and ascendancy passives only the reference has. */
+  missingPassives: PobResolvedPassive[];
+  /** Keystones, notables and ascendancy passives only the current build has. */
+  extraPassives: PobResolvedPassive[];
 }
 
 /** Skill comparison diff. */
@@ -786,6 +807,9 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
   // Find the active Spec element
   let allocatedNodes: number[] = [];
   let treeVersion = '0.4';
+  const chosenEffects: Record<number, number> = {};
+  const attributeNodes: Record<number, string> = {};
+  const weaponSetNodes: Record<number, number> = {};
   const specRegex = /<Spec\s+([^>]*)>([\s\S]*?)<\/Spec>/gi;
   let specIndex = 1;
   let specMatch;
@@ -811,6 +835,24 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
       if (allocatedNodes.length === 0 && urlMatch) {
         allocatedNodes = parseTreeSpec(urlMatch[1]!.trim());
       }
+
+      for (const [, attrs] of specContent.matchAll(/<VariantOverride\s+([^>]+)>/gi)) {
+        const nodeId = /nodeId="(\d+)"/.exec(attrs!)?.[1];
+        const effectId = /effectId="(\d+)"/.exec(attrs!)?.[1];
+        if (nodeId && effectId) chosenEffects[Number(nodeId)] = Number(effectId);
+      }
+      const attributeOverride = /<AttributeOverride\s+([^>]+)>/i.exec(specContent)?.[1] ?? '';
+      for (const [key, attribute] of [
+        ['strNodes', 'Strength'],
+        ['dexNodes', 'Dexterity'],
+        ['intNodes', 'Intelligence'],
+      ] as const) {
+        const ids = new RegExp(`${key}="([^"]*)"`).exec(attributeOverride)?.[1] ?? '';
+        for (const id of ids.split(',').filter(Boolean)) attributeNodes[Number(id)] = attribute;
+      }
+      for (const [, set, ids] of specContent.matchAll(/<WeaponSet(\d+)\s+nodes="([^"]*)"/gi)) {
+        for (const id of ids!.split(',').filter(Boolean)) weaponSetNodes[Number(id)] = Number(set);
+      }
       break;
     }
     specIndex++;
@@ -834,11 +876,22 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
     activeSpec,
     allocatedNodes,
     masteryEffects,
+    chosenEffects,
+    attributeNodes,
+    weaponSetNodes,
   };
+
+  // Parse stats PoB calculated at export time
+  const stats: Record<string, number> = {};
+  for (const [, attrs] of xml.matchAll(/<PlayerStat\s+([^>]+)>/gi)) {
+    const stat = /stat="([^"]+)"/.exec(attrs!)?.[1];
+    const value = parseFloat(/value="([^"]+)"/.exec(attrs!)?.[1] ?? '');
+    if (stat && Number.isFinite(value)) stats[stat] = value;
+  }
 
   // Parse config
   const config: PobConfig = {};
-  const configMatch = /<Config>([\s\S]*?)<\/Config>/i.exec(xml);
+  const configMatch = /<Config(?:\s[^>]*)?>([\s\S]*?)<\/Config>/i.exec(xml);
   if (configMatch) {
     const configRegex = /<Input\s+([^>]+)\s*\/?>/gi;
     let configEntry;
@@ -874,7 +927,8 @@ export function parsePobXml(xml: string, source: 'code' | 'file'): PobBuild {
     items,
     skills,
     tree,
-    resolvedTree: null, // Tree resolution requires external tree data
+    resolvedTree: null, // Filled in by withResolvedPassives
+    stats,
     config,
     notes,
     xmlSource: source,
@@ -1048,7 +1102,7 @@ export function comparePobBuilds(current: PobBuild, reference: PobBuild): PobCom
     }
   }
 
-  // Tree comparison (using raw node IDs since we don't have tree data)
+  // Tree comparison by node ID, plus names when tree data was available for both builds
   const currentNodes = new Set(current.tree.allocatedNodes);
   const referenceNodes = new Set(reference.tree.allocatedNodes);
 
@@ -1058,6 +1112,17 @@ export function comparePobBuilds(current: PobBuild, reference: PobBuild): PobCom
   const extraNodes = [...currentNodes]
     .filter((n) => !referenceNodes.has(n))
     .map((n) => n.toString());
+
+  const bothResolved = current.resolvedTree !== null && reference.resolvedTree !== null;
+  const majorPassives = (tree: PobResolvedTree | null): PobResolvedPassive[] =>
+    tree && bothResolved ? [...tree.ascendancy, ...tree.keystones, ...tree.notables] : [];
+  const currentPassives = majorPassives(current.resolvedTree);
+  const referencePassives = majorPassives(reference.resolvedTree);
+  const onlyIn = (a: PobResolvedPassive[], b: PobResolvedPassive[]) => {
+    const names = new Set(b.map((p) => p.name));
+    return a.filter((p) => !names.has(p.name));
+  };
+  const referenceKeystones = new Set(reference.resolvedTree?.keystones.map((k) => k.name));
 
   // Skills comparison
   const currentGems = new Set(
@@ -1119,7 +1184,11 @@ export function comparePobBuilds(current: PobBuild, reference: PobBuild): PobCom
     tree: {
       missingNodes,
       extraNodes,
-      matchingKeystones: [], // Requires tree data for keystone identification
+      matchingKeystones: (current.resolvedTree?.keystones ?? [])
+        .map((k) => k.name)
+        .filter((name) => referenceKeystones.has(name)),
+      missingPassives: onlyIn(referencePassives, currentPassives),
+      extraPassives: onlyIn(currentPassives, referencePassives),
     },
     skills: {
       missingGems,

@@ -17,7 +17,181 @@ import {
   extractPoeNinjaCharacterRef,
   fetchCharacterPobCode,
   characterProfileUrl,
+  withResolvedPassives,
+  type PobResolvedPassive,
 } from '../services/api.js';
+
+function formatPassive(passive: PobResolvedPassive): string {
+  const set = passive.weaponSet === null ? '' : ` (weapon set ${passive.weaponSet} only)`;
+  const stats = passive.stats.length > 0 ? `: ${passive.stats.join('; ')}` : '';
+  return `- **${passive.name}**${set}${stats}`;
+}
+
+function mainSkillName(build: PobBuild): string | null {
+  return build.skills[(build.metadata.mainSocketGroup ?? 0) - 1]?.activeGem?.name ?? null;
+}
+
+/** Format the stats PoB calculated for the build. Returns no lines if there are none. */
+function formatStats(build: PobBuild): string[] {
+  const { stats, config } = build;
+  const num = (key: string) => Math.round(stats[key] ?? 0).toLocaleString('en-US');
+  const has = (key: string) => (stats[key] ?? 0) > 0;
+  if (!has('Life')) return [];
+
+  const lines = ['### Stats (Path of Building estimate)'];
+  const add = (label: string, parts: string[]) => {
+    if (parts.length > 0) lines.push(`- **${label}:** ${parts.join(', ')}`);
+  };
+
+  add('Pools', [
+    `${num('Life')} life`,
+    ...(has('EnergyShield') ? [`${num('EnergyShield')} energy shield`] : []),
+    ...(has('Ward') ? [`${num('Ward')} ward`] : []),
+    `${num('Mana')} mana`,
+    ...(has('Spirit') ? [`${num('Spirit')} spirit (${num('SpiritUnreserved')} free)`] : []),
+  ]);
+  add('Defences', [
+    ...(has('Armour')
+      ? [`${num('Armour')} armour (${num('PhysicalDamageReduction')}% physical reduction)`]
+      : []),
+    ...(has('Evasion') ? [`${num('Evasion')} evasion (${num('EvadeChance')}% evade)`] : []),
+    ...(has('EffectiveBlockChance') ? [`${num('EffectiveBlockChance')}% block`] : []),
+    ...(has('DeflectChance') ? [`${num('DeflectChance')}% deflect`] : []),
+  ]);
+
+  const types = ['Physical', 'Fire', 'Cold', 'Lightning', 'Chaos'];
+  add(
+    'Resistances',
+    types
+      .filter((type) => stats[`${type}Resist`] !== undefined)
+      .map((type) => {
+        const over = has(`${type}ResistOverCap`)
+          ? ` (+${num(`${type}ResistOverCap`)} over cap)`
+          : '';
+        return `${num(`${type}Resist`)}% ${type.toLowerCase()}${over}`;
+      }),
+  );
+  if (has('TotalEHP')) add('Effective hit pool', [num('TotalEHP')]);
+  add(
+    'Largest hit survived',
+    types
+      .filter((type) => has(`${type}MaximumHitTaken`))
+      .map((type) => `${num(`${type}MaximumHitTaken`)} ${type.toLowerCase()}`),
+  );
+
+  const perHit = (key: string) => (stats[key] ?? 0).toFixed(1);
+  add('Recovery', [
+    `${perHit('LifeRegenRecovery')} life regen/s`,
+    ...(stats['LifeLeechGainPerHit'] === undefined
+      ? []
+      : [`${perHit('LifeLeechGainPerHit')} life leeched per hit`]),
+    ...(stats['ManaLeechGainPerHit'] === undefined
+      ? []
+      : [`${perHit('ManaLeechGainPerHit')} mana leeched per hit`]),
+  ]);
+
+  add(
+    'Attributes',
+    [
+      ['Str', 'strength'],
+      ['Dex', 'dexterity'],
+      ['Int', 'intelligence'],
+    ]
+      .filter(([key]) => has(key!))
+      .map(([key, label]) => {
+        const need = has(`Req${key}`) ? ` (needs ${num(`Req${key}`)})` : '';
+        return `${num(key!)} ${label}${need}`;
+      }),
+  );
+
+  if (has('TotalDPS')) {
+    const mainSkill = mainSkillName(build);
+    const charges = ['Power', 'Frenzy', 'Endurance'].filter(
+      (type) => config[`use${type}Charges`] === true,
+    );
+    add(`Damage${mainSkill ? ` (${mainSkill})` : ''}`, [
+      `${num('TotalDPS')} DPS`,
+      `${num('AverageDamage')} average hit`,
+      `${(stats['Speed'] ?? 0).toFixed(2)} uses/s`,
+      `${(stats['CritChance'] ?? 0).toFixed(1)}% crit chance`,
+      ...(charges.length > 0 ? [`assumes full ${charges.join(', ').toLowerCase()} charges`] : []),
+    ]);
+  }
+  lines.push('');
+  return lines;
+}
+
+/** Format allocated passives, or just the count if tree data was unavailable. */
+function formatPassives(build: PobBuild): string[] {
+  const { tree, resolvedTree: resolved } = build;
+  const lines = [
+    '### Passive Tree',
+    `- **Version:** ${tree.version}`,
+    `- **Allocated nodes:** ${tree.allocatedNodes.length}`,
+  ];
+  if (tree.masteryEffects.length > 0) {
+    lines.push(`- **Masteries:** ${tree.masteryEffects.length}`);
+  }
+  if (!resolved) {
+    if (tree.allocatedNodes.length > 0) {
+      lines.push('- *Passive names are unavailable: tree data could not be loaded.*');
+    }
+    return [...lines, ''];
+  }
+
+  if (resolved.jewelSockets > 0) lines.push(`- **Jewel sockets:** ${resolved.jewelSockets}`);
+  if (resolved.unknownNodes > 0) lines.push(`- **Unknown nodes:** ${resolved.unknownNodes}`);
+  for (const [title, passives] of [
+    ['Ascendancy', resolved.ascendancy],
+    ['Keystones', resolved.keystones],
+    ['Notables', resolved.notables],
+  ] as const) {
+    if (passives.length > 0) lines.push('', `**${title}**`, ...passives.map(formatPassive));
+  }
+  if (resolved.small.length > 0) {
+    lines.push('', '**Small passives**');
+    for (const { stat, count } of resolved.small) {
+      lines.push(`- ${stat}${count > 1 ? ` (×${count})` : ''}`);
+    }
+  }
+  return [...lines, ''];
+}
+
+const COMPARED_STATS = [
+  ['Life', 'Life'],
+  ['EnergyShield', 'Energy shield'],
+  ['Armour', 'Armour'],
+  ['Evasion', 'Evasion'],
+  ['TotalEHP', 'Effective hit pool'],
+  ['PhysicalMaximumHitTaken', 'Largest physical hit survived'],
+  ['FireResist', 'Fire resistance'],
+  ['ColdResist', 'Cold resistance'],
+  ['LightningResist', 'Lightning resistance'],
+  ['ChaosResist', 'Chaos resistance'],
+] as const;
+
+/** Side-by-side stats table, or no lines if either build lacks calculated stats. */
+function formatStatComparison(current: PobBuild, reference: PobBuild): string[] {
+  if (!current.stats['Life'] || !reference.stats['Life']) return [];
+  const show = (value: number | undefined) =>
+    value === undefined ? '-' : Math.round(value).toLocaleString('en-US');
+  const rows = COMPARED_STATS.filter(([key]) => current.stats[key] || reference.stats[key]).map(
+    ([key, label]) => `| ${label} | ${show(current.stats[key])} | ${show(reference.stats[key])} |`,
+  );
+  if (current.stats['TotalDPS'] || reference.stats['TotalDPS']) {
+    // Builds often have different main skills, so name them
+    const dps = (build: PobBuild) =>
+      `${show(build.stats['TotalDPS'])} (${mainSkillName(build) ?? 'unknown skill'})`;
+    rows.push(`| Main skill DPS | ${dps(current)} | ${dps(reference)} |`);
+  }
+  return [
+    '### Stats (Path of Building estimate)',
+    '| Stat | Current | Reference |',
+    '| --- | --- | --- |',
+    ...rows,
+    '',
+  ];
+}
 
 /**
  * Format a PobBuild to markdown for LLM consumption.
@@ -41,6 +215,8 @@ export function formatBuildMarkdown(build: PobBuild, source: string): string {
     lines.push(`**Pantheon:** ${pantheon}`);
   }
   lines.push('');
+
+  lines.push(...formatStats(build));
 
   // Skills
   lines.push('### Skills');
@@ -98,12 +274,7 @@ export function formatBuildMarkdown(build: PobBuild, source: string): string {
   }
   lines.push('');
 
-  // Passive tree summary
-  lines.push('### Passive Tree');
-  lines.push(`- **Version:** ${build.tree.version}`);
-  lines.push(`- **Allocated nodes:** ${build.tree.allocatedNodes.length}`);
-  lines.push(`- **Masteries:** ${build.tree.masteryEffects.length}`);
-  lines.push('');
+  lines.push(...formatPassives(build));
 
   // Notes
   if (build.notes.trim()) {
@@ -155,7 +326,7 @@ Accepts:
 
 IMPORTANT: Do NOT paste raw Base64 PoB export codes — they get corrupted in transit (chat silently drops/alters characters in long strings). Instead, ask the user to upload the code to pobb.in or poe.ninja first, or use their local build filename.
 
-Returns: Class, level, skills with supports, equipped items with stats, and passive tree summary.
+Returns: Class, level, calculated stats (life, defences, resistances, DPS), skills with supports, equipped items with stats, and named passives.
 
 Examples:
 - "What gems are in pobb.in/abc123?" → fetches and parses the paste
@@ -250,7 +421,7 @@ Examples:
         }
 
         // Format for display
-        const markdown = formatBuildMarkdown(build, source);
+        const markdown = formatBuildMarkdown(await withResolvedPassives(build), source);
 
         return {
           content: [{ type: 'text', text: markdown }],
@@ -379,7 +550,7 @@ Accepts any combination of:
 
 IMPORTANT: Do NOT paste raw Base64 PoB export codes — they get corrupted in transit. Use URLs or local build names instead.
 
-Returns: Item-by-item comparison, passive tree differences, and skill/gem differences.
+Returns: Stats side by side, item-by-item comparison, named passive differences, and skill/gem differences.
 
 Examples:
 - "Compare my build to pobb.in/abc123" → compare local build to guide
@@ -446,8 +617,12 @@ Examples:
           );
         };
 
-        const currentBuild = await resolveBuild(current, 'current build');
-        const referenceBuild = await resolveBuild(reference, 'reference build');
+        const currentBuild = await withResolvedPassives(
+          await resolveBuild(current, 'current build'),
+        );
+        const referenceBuild = await withResolvedPassives(
+          await resolveBuild(reference, 'reference build'),
+        );
 
         const diff = comparePobBuilds(currentBuild, referenceBuild);
 
@@ -464,6 +639,8 @@ Examples:
         lines.push(`### Summary`);
         lines.push(diff.summary);
         lines.push('');
+
+        lines.push(...formatStatComparison(currentBuild, referenceBuild));
 
         // Items
         lines.push('### Item Differences');
@@ -498,6 +675,17 @@ Examples:
         } else {
           lines.push(`- Missing nodes: ${diff.tree.missingNodes.length}`);
           lines.push(`- Extra nodes: ${diff.tree.extraNodes.length}`);
+        }
+        if (diff.tree.matchingKeystones.length > 0) {
+          lines.push(`- Shared keystones: ${diff.tree.matchingKeystones.join(', ')}`);
+        }
+        if (diff.tree.missingPassives.length > 0) {
+          lines.push('', '**Only the reference has:**');
+          lines.push(...diff.tree.missingPassives.map(formatPassive));
+        }
+        if (diff.tree.extraPassives.length > 0) {
+          lines.push('', '**Only the current build has:**');
+          lines.push(...diff.tree.extraPassives.map(formatPassive));
         }
         lines.push('');
 

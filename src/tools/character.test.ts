@@ -8,6 +8,7 @@ vi.mock('../services/api.js', async (importOriginal) => {
     ...actual,
     fetchCharacterPobCode: vi.fn(),
     resolveLeagueSlug: vi.fn(),
+    withResolvedPassives: vi.fn(async (build: unknown) => build),
   };
 });
 

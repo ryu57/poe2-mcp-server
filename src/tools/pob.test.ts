@@ -24,7 +24,7 @@ import {
   readPob2Build,
   type PobBuild,
 } from '../services/api.js';
-import { registerPobTools } from './pob.js';
+import { formatBuildMarkdown, registerPobTools } from './pob.js';
 
 type ToolHandler = (args: Record<string, unknown>) => Promise<{
   content: Array<{ type: string; text: string }>;
@@ -72,8 +72,17 @@ function createMockBuild(overrides: Partial<PobBuild> = {}): PobBuild {
     },
     items: [],
     skills: [],
-    tree: { version: '0.4', activeSpec: 1, allocatedNodes: [], masteryEffects: [] },
+    tree: {
+      version: '0.4',
+      activeSpec: 1,
+      allocatedNodes: [],
+      masteryEffects: [],
+      chosenEffects: {},
+      attributeNodes: {},
+      weaponSetNodes: {},
+    },
     resolvedTree: null,
+    stats: {},
     config: {},
     notes: '',
     xmlSource: 'code',
@@ -484,5 +493,74 @@ describe('poe2_pob_compare', () => {
     expect(result.content[0]?.text).toContain('Item Differences');
     expect(result.content[0]?.text).toContain('Upgrades needed');
     expect(result.content[0]?.text).toContain('Helmet');
+  });
+});
+
+describe('formatBuildMarkdown', () => {
+  const stats = {
+    Life: 1566,
+    Mana: 447,
+    Armour: 4430,
+    PhysicalDamageReduction: 31,
+    FireResist: 75,
+    ColdResist: 75,
+    ColdResistOverCap: 28,
+    TotalEHP: 5540.5,
+    PhysicalMaximumHitTaken: 1926,
+    LifeLeechGainPerHit: 0,
+    Str: 172,
+    ReqStr: 146,
+    TotalDPS: 4589.7,
+    AverageDamage: 1193.2,
+    Speed: 1.923,
+    CritChance: 5.35,
+  };
+
+  it('shows calculated stats and the charges the DPS assumes', () => {
+    const text = formatBuildMarkdown(
+      createMockBuild({ stats, config: { useFrenzyCharges: true, usePowerCharges: false } }),
+      'test',
+    );
+
+    expect(text).toContain('**Pools:** 1,566 life, 447 mana');
+    expect(text).toContain('4,430 armour (31% physical reduction)');
+    expect(text).toContain('75% fire, 75% cold (+28 over cap)');
+    expect(text).toContain('**Largest hit survived:** 1,926 physical');
+    expect(text).toContain('0.0 life leeched per hit');
+    expect(text).toContain('172 strength (needs 146)');
+    expect(text).toContain('4,590 DPS, 1,193 average hit, 1.92 uses/s');
+    expect(text).toContain('assumes full frenzy charges');
+    expect(text).not.toContain('energy shield');
+  });
+
+  it('omits the stats section when PoB saved none', () => {
+    expect(formatBuildMarkdown(createMockBuild(), 'test')).not.toContain('### Stats');
+  });
+
+  it('lists named passives', () => {
+    const text = formatBuildMarkdown(
+      createMockBuild({
+        resolvedTree: {
+          ascendancy: [],
+          keystones: [{ name: "Giant's Blood", stats: ['A', 'B'], weaponSet: null }],
+          notables: [{ name: 'Blade Flurry', stats: ['C'], weaponSet: 2 }],
+          small: [{ stat: '12% increased Damage with Swords', count: 5 }],
+          jewelSockets: 1,
+          unknownNodes: 0,
+        },
+      }),
+      'test',
+    );
+
+    expect(text).toContain("- **Giant's Blood**: A; B");
+    expect(text).toContain('- **Blade Flurry** (weapon set 2 only): C');
+    expect(text).toContain('- 12% increased Damage with Swords (×5)');
+    expect(text).not.toContain('**Ascendancy**');
+  });
+
+  it('says so when passive names could not be loaded', () => {
+    const build = createMockBuild();
+    build.tree.allocatedNodes = [1, 2];
+    expect(formatBuildMarkdown(build, 'test')).toContain('Passive names are unavailable');
   });
 });

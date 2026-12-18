@@ -484,8 +484,17 @@ describe('comparePobBuilds', () => {
     },
     items: [],
     skills: [],
-    tree: { version: '0.4', activeSpec: 1, allocatedNodes: [], masteryEffects: [] },
+    tree: {
+      version: '0.4',
+      activeSpec: 1,
+      allocatedNodes: [],
+      masteryEffects: [],
+      chosenEffects: {},
+      attributeNodes: {},
+      weaponSetNodes: {},
+    },
     resolvedTree: null,
+    stats: {},
     config: {},
     notes: '',
     xmlSource: 'code',
@@ -547,10 +556,26 @@ describe('comparePobBuilds', () => {
 
   it('compares passive tree nodes', () => {
     const current = createMockBuild({
-      tree: { version: '0.4', activeSpec: 1, allocatedNodes: [1, 2, 3], masteryEffects: [] },
+      tree: {
+        version: '0.4',
+        activeSpec: 1,
+        allocatedNodes: [1, 2, 3],
+        masteryEffects: [],
+        chosenEffects: {},
+        attributeNodes: {},
+        weaponSetNodes: {},
+      },
     });
     const reference = createMockBuild({
-      tree: { version: '0.4', activeSpec: 1, allocatedNodes: [2, 3, 4, 5], masteryEffects: [] },
+      tree: {
+        version: '0.4',
+        activeSpec: 1,
+        allocatedNodes: [2, 3, 4, 5],
+        masteryEffects: [],
+        chosenEffects: {},
+        attributeNodes: {},
+        weaponSetNodes: {},
+      },
     });
 
     const result = comparePobBuilds(current, reference);
@@ -644,11 +669,27 @@ describe('comparePobBuilds', () => {
     const refItem = createMockItem({ slot: 'Helmet', base: 'Steel Helm' });
     const current = createMockBuild({
       items: [curItem],
-      tree: { version: '0.4', activeSpec: 1, allocatedNodes: [1], masteryEffects: [] },
+      tree: {
+        version: '0.4',
+        activeSpec: 1,
+        allocatedNodes: [1],
+        masteryEffects: [],
+        chosenEffects: {},
+        attributeNodes: {},
+        weaponSetNodes: {},
+      },
     });
     const reference = createMockBuild({
       items: [refItem],
-      tree: { version: '0.4', activeSpec: 1, allocatedNodes: [1, 2], masteryEffects: [] },
+      tree: {
+        version: '0.4',
+        activeSpec: 1,
+        allocatedNodes: [1, 2],
+        masteryEffects: [],
+        chosenEffects: {},
+        attributeNodes: {},
+        weaponSetNodes: {},
+      },
     });
 
     const result = comparePobBuilds(current, reference);
@@ -661,7 +702,15 @@ describe('comparePobBuilds', () => {
     const item = createMockItem({ slot: 'Helmet' });
     const build = createMockBuild({
       items: [item],
-      tree: { version: '0.4', activeSpec: 1, allocatedNodes: [1, 2, 3], masteryEffects: [] },
+      tree: {
+        version: '0.4',
+        activeSpec: 1,
+        allocatedNodes: [1, 2, 3],
+        masteryEffects: [],
+        chosenEffects: {},
+        attributeNodes: {},
+        weaponSetNodes: {},
+      },
     });
 
     const result = comparePobBuilds(build, build);
