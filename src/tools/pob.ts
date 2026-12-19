@@ -321,6 +321,56 @@ function formatItemDiff(item: PobItem): string {
   return stats.length > 0 ? `${base} [${stats.join('/')}]` : base;
 }
 
+/**
+ * Load a build from any supported input: URL or local build name.
+ * @param input - What the user gave
+ * @param label - What to call it in errors, e.g. "current build"
+ * @param pob2BuildsPath - Local PoB2 builds folder, if there is one
+ */
+export async function resolveBuildInput(
+  input: string,
+  label: string,
+  pob2BuildsPath: string | null,
+): Promise<PobBuild> {
+  const trimmed = input.trim();
+
+  // Check pobb.in URL
+  const pobbinId = extractPobbinId(trimmed);
+  if (pobbinId) {
+    const code = await fetchPobbinCode(pobbinId);
+    const xml = decodePobCode(code);
+    return parsePobXml(xml, 'code');
+  }
+
+  // Check poe.ninja character page URL
+  const characterRef = extractPoeNinjaCharacterRef(trimmed);
+  if (characterRef) {
+    const { code, ageSeconds } = await fetchCharacterPobCode(characterRef);
+    return { ...parsePobXml(decodePobCode(code), 'code'), copyAgeSeconds: ageSeconds };
+  }
+
+  // Check poe.ninja PoB URL
+  const ninjaId = extractPoeNinjaId(trimmed);
+  if (ninjaId) {
+    const code = await fetchPoeNinjaCode(ninjaId);
+    const xml = decodePobCode(code);
+    return parsePobXml(xml, 'code');
+  }
+
+  // Try as local build name
+  if (pob2BuildsPath) {
+    const local = readPob2Build(pob2BuildsPath, trimmed);
+    if (local) return local;
+  }
+
+  throw new Error(
+    `Could not resolve ${label}: "${trimmed.slice(0, 60)}${trimmed.length > 60 ? '...' : ''}". ` +
+      `Not a pobb.in URL, poe.ninja PoB URL, or local build name. ` +
+      `Raw Base64 PoB codes are not supported — they get corrupted in chat transit. ` +
+      `Ask the user to upload to https://pobb.in or https://poe.ninja/poe2/pob and share the URL.`,
+  );
+}
+
 export function registerPobTools(server: McpServer, options?: PobToolOptions): void {
   const pob2BuildsPath = resolvePob2BuildsPath(options?.pob2BuildsPath);
 
@@ -589,52 +639,11 @@ Examples:
     },
     async ({ current, reference }) => {
       try {
-        // Helper to resolve build input to PobBuild
-        const resolveBuild = async (input: string, label: string): Promise<PobBuild> => {
-          const trimmed = input.trim();
-
-          // Check pobb.in URL
-          const pobbinId = extractPobbinId(trimmed);
-          if (pobbinId) {
-            const code = await fetchPobbinCode(pobbinId);
-            const xml = decodePobCode(code);
-            return parsePobXml(xml, 'code');
-          }
-
-          // Check poe.ninja character page URL
-          const characterRef = extractPoeNinjaCharacterRef(trimmed);
-          if (characterRef) {
-            const { code, ageSeconds } = await fetchCharacterPobCode(characterRef);
-            return { ...parsePobXml(decodePobCode(code), 'code'), copyAgeSeconds: ageSeconds };
-          }
-
-          // Check poe.ninja PoB URL
-          const ninjaId = extractPoeNinjaId(trimmed);
-          if (ninjaId) {
-            const code = await fetchPoeNinjaCode(ninjaId);
-            const xml = decodePobCode(code);
-            return parsePobXml(xml, 'code');
-          }
-
-          // Try as local build name
-          if (pob2BuildsPath) {
-            const local = readPob2Build(pob2BuildsPath, trimmed);
-            if (local) return local;
-          }
-
-          throw new Error(
-            `Could not resolve ${label}: "${trimmed.slice(0, 60)}${trimmed.length > 60 ? '...' : ''}". ` +
-              `Not a pobb.in URL, poe.ninja PoB URL, or local build name. ` +
-              `Raw Base64 PoB codes are not supported — they get corrupted in chat transit. ` +
-              `Ask the user to upload to https://pobb.in or https://poe.ninja/poe2/pob and share the URL.`,
-          );
-        };
-
         const currentBuild = await withResolvedPassives(
-          await resolveBuild(current, 'current build'),
+          await resolveBuildInput(current, 'current build', pob2BuildsPath),
         );
         const referenceBuild = await withResolvedPassives(
-          await resolveBuild(reference, 'reference build'),
+          await resolveBuildInput(reference, 'reference build', pob2BuildsPath),
         );
 
         const diff = comparePobBuilds(currentBuild, referenceBuild);

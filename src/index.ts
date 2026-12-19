@@ -10,7 +10,7 @@
  *  - Wiki search (poe2wiki.net)
  *  - Game database lookup (poe2db.tw)
  *  - Meta build overview (poe.ninja builds)
- *  - Gem data (Path of Building game data)
+ *  - Gem data and passive tree planning (Path of Building game data)
  *  - Local logs parsing (Client.txt/LatestClient.txt)
  *
  * All data comes from public APIs — no GGG OAuth registration required.
@@ -30,6 +30,7 @@ import { registerItemParserTools } from './tools/item.js';
 import { registerCharacterTools } from './tools/character.js';
 import { registerTradeTools } from './tools/trade.js';
 import { registerGemTools } from './tools/gems.js';
+import { registerPlannerTools } from './tools/planner.js';
 import { detectCurrentLeague } from './services/ninja.js';
 import { CLI_LEAGUE, DEFAULT_LEAGUE, setDefaultLeague } from './constants.js';
 
@@ -66,6 +67,7 @@ async function main(): Promise<void> {
   registerCharacterTools(server);
   registerTradeTools(server);
   registerGemTools(server);
+  registerPlannerTools(server, { pob2BuildsPath: pob2Path });
 
   // Use stdio transport for Claude Desktop integration
   const transport = new StdioServerTransport();

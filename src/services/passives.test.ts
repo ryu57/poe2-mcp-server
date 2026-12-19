@@ -197,6 +197,9 @@ describe('parseTreeLua', () => {
           stats: ['Grants Skill: Tempest of the Snowy Peaks'],
         },
       ],
+      connections: [42459],
+      isClassStart: false,
+      isRestricted: false,
     });
   });
 });
@@ -225,6 +228,19 @@ describe('resolvePassives', () => {
       jewelSockets: 1,
       unknownNodes: 1,
     });
+  });
+});
+
+describe('tree structure', () => {
+  it.each([
+    { line: 'isOnlyImage=true,', field: 'isRestricted' },
+    { line: 'unlockConstraint={\n\t\t\t\tascendancy="Oracle"\n\t\t\t},', field: 'isRestricted' },
+    { line: 'classesStart={\n\t\t\t\t[1]="Duelist"\n\t\t\t},', field: 'isClassStart' },
+  ] as const)('sets $field from $line', ({ line, field }) => {
+    const nodes = parseTreeLua(
+      `return {\n\tnodes={\n\t\t[1]={\n\t\t\t${line}\n\t\t\tname="A"\n\t\t}\n\t}\n}`,
+    );
+    expect(nodes.get(1)).toMatchObject({ name: 'A', [field]: true });
   });
 });
 

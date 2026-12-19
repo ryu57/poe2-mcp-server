@@ -33,7 +33,20 @@ export interface PassiveNode {
   isJewelSocket: boolean;
   stats: string[];
   options: PassiveOption[];
+  /** IDs of linked nodes. Each link is stored on one of its two ends only. */
+  connections: number[];
+  isClassStart: boolean;
+  /** Cannot be bought with ordinary points: decoration, or locked behind something else. */
+  isRestricted: boolean;
 }
+
+/** Keys that mark nodes ordinary passive points cannot buy. */
+const RESTRICTED_KEYS = new Set([
+  'isOnlyImage',
+  'isOnlyWeaponSet',
+  'unlockConstraint',
+  'variantRequirement',
+]);
 
 function unescapeLua(text: string): string {
   return text.replace(/\\(.)/g, (_, char: string) => (char === 'n' ? ' ' : char));
@@ -74,6 +87,9 @@ export function parseTreeLua(lua: string): Map<number, PassiveNode> {
           isJewelSocket: false,
           stats: [],
           options: [],
+          connections: [],
+          isClassStart: false,
+          isRestricted: false,
         };
         nodes.set(Number(id), node);
       }
@@ -92,8 +108,12 @@ export function parseTreeLua(lua: string): Map<number, PassiveNode> {
       else if (key === 'isKeystone') node.isKeystone = value === 'true';
       else if (key === 'isNotable') node.isNotable = value === 'true';
       else if (key === 'isJewelSocket') node.isJewelSocket = value === 'true';
+      else if (key === 'classesStart') node.isClassStart = true;
+      else if (RESTRICTED_KEYS.has(key)) node.isRestricted = true;
     } else if (section === 'stats' && depth === 4 && text) {
       node.stats.push(unescapeLua(text));
+    } else if (section === 'connections' && depth === 5 && key === 'id') {
+      node.connections.push(Number(value));
     } else if (section === 'options') {
       if (depth === 4) {
         const forClass = /^(?:\["([^"]+)"\]|([A-Za-z]\w*))=\{/.exec(content);
