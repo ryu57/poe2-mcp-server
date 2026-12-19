@@ -12,9 +12,14 @@ const TREE_DATA_URL =
   'https://raw.githubusercontent.com/PathOfBuildingCommunity/PathOfBuilding-PoE2/dev/src/TreeData';
 const FETCH_TIMEOUT_MS = 30_000;
 
-/** One selectable option of a multiple-choice passive. */
+/**
+ * An alternative version of a passive: either a choice the player makes (effectId), or a
+ * replacement some classes get automatically (forClass).
+ */
 interface PassiveOption {
   effectId: number | null;
+  /** Class or ascendancy that sees this version instead of the default one. */
+  forClass: string | null;
   name: string;
   stats: string[];
 }
@@ -76,7 +81,7 @@ export function parseTreeLua(lua: string): Map<number, PassiveNode> {
     }
     if (!node) continue;
 
-    const [, key, value] = /^\[?(\w+)\]?=(.*?),?$/.exec(content) ?? [];
+    const [, key, value] = /^\[?"?([\w ]+)"?\]?=(.*?),?$/.exec(content) ?? [];
     if (!key || value === undefined) continue;
     const text = /^"(.*)"$/.exec(value)?.[1];
 
@@ -91,7 +96,13 @@ export function parseTreeLua(lua: string): Map<number, PassiveNode> {
       node.stats.push(unescapeLua(text));
     } else if (section === 'options') {
       if (depth === 4) {
-        option = { effectId: null, name: '', stats: [] };
+        const forClass = /^(?:\["([^"]+)"\]|([A-Za-z]\w*))=\{/.exec(content);
+        option = {
+          effectId: null,
+          forClass: forClass ? (forClass[1] ?? forClass[2] ?? null) : null,
+          name: '',
+          stats: [],
+        };
         node.options.push(option);
       } else if (option && depth === 5) {
         if (key === 'effectId') option.effectId = Number(value);
@@ -140,10 +151,20 @@ export function getPassiveTree(version: string): Promise<Map<number, PassiveNode
   return tree;
 }
 
-/** Name the allocated passives of a build and total up its small ones. */
+/** The node as a given class sees it: some classes get a different passive in the same spot. */
+export function passiveForClass(node: PassiveNode, classes: string[]): PassiveNode {
+  const version = node.options.find((o) => o.forClass !== null && classes.includes(o.forClass));
+  return version ? { ...node, name: version.name || node.name, stats: version.stats } : node;
+}
+
+/**
+ * Name the allocated passives of a build and total up its small ones.
+ * @param classes - The character's class and ascendancy names
+ */
 export function resolvePassives(
   tree: PobPassiveTree,
   nodes: Map<number, PassiveNode>,
+  classes: string[] = [],
 ): PobResolvedTree {
   const resolved: PobResolvedTree = {
     ascendancy: [],
@@ -156,11 +177,12 @@ export function resolvePassives(
   const small = new Map<string, number>();
 
   for (const id of tree.allocatedNodes) {
-    const node = nodes.get(id);
-    if (!node) {
+    const baseNode = nodes.get(id);
+    if (!baseNode) {
       resolved.unknownNodes++;
       continue;
     }
+    const node = passiveForClass(baseNode, classes);
     if (node.isJewelSocket) {
       resolved.jewelSockets++;
       continue;
@@ -202,7 +224,9 @@ export async function withResolvedPassives(build: PobBuild): Promise<PobBuild> {
   if (build.tree.allocatedNodes.length === 0) return build;
   try {
     const nodes = await getPassiveTree(build.tree.version);
-    return { ...build, resolvedTree: resolvePassives(build.tree, nodes) };
+    const { className, ascendancy } = build.metadata;
+    const classes = ascendancy ? [className, ascendancy] : [className];
+    return { ...build, resolvedTree: resolvePassives(build.tree, nodes, classes) };
   } catch {
     return build;
   }

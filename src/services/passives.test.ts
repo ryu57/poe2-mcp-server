@@ -94,6 +94,30 @@ const TREE_LUA = `return {
 				[1]="12% increased Damage with Swords"
 			}
 		},
+		[44836]={
+			isNotable=true,
+			isSwitchable=true,
+			name="Feel no Pain",
+			options={
+				Duelist={
+					id=49869,
+					name="Effortless Grace",
+					stats={
+						[1]="20% increased Stun Threshold"
+					}
+				},
+				["Abyssal Lich"]={
+					id=1,
+					name="Lich Version",
+					stats={
+						[1]="Lich stat"
+					}
+				}
+			},
+			stats={
+				[1]="20% increased Armour and Evasion Rating"
+			}
+		},
 		[63132]={
 			isJewelSocket=true,
 			name="Jewel Socket",
@@ -151,7 +175,7 @@ describe('parseTreeLua', () => {
   it('reads only the nodes table, with stats and options kept apart', () => {
     const nodes = parseTreeLua(TREE_LUA.replace(/\n/g, '\r\n'));
 
-    expect(nodes.size).toBe(7);
+    expect(nodes.size).toBe(8);
     expect(nodes.get(635)).toEqual({
       name: 'Lessons in War',
       ascendancy: 'Master at Arms',
@@ -160,8 +184,18 @@ describe('parseTreeLua', () => {
       isJewelSocket: false,
       stats: ['Select a Skill'],
       options: [
-        { effectId: 19007, name: 'Redblade', stats: ['Grants Skill: Forge of the Molten One'] },
-        { effectId: 19993, name: 'Mutewind', stats: ['Grants Skill: Tempest of the Snowy Peaks'] },
+        {
+          effectId: 19007,
+          forClass: null,
+          name: 'Redblade',
+          stats: ['Grants Skill: Forge of the Molten One'],
+        },
+        {
+          effectId: 19993,
+          forClass: null,
+          name: 'Mutewind',
+          stats: ['Grants Skill: Tempest of the Snowy Peaks'],
+        },
       ],
     });
   });
@@ -194,6 +228,29 @@ describe('resolvePassives', () => {
   });
 });
 
+describe('class-specific passives', () => {
+  const nameFor = (classes: string[]) => {
+    const { tree } = parsePobXml(buildXml('44836'), 'code');
+    return resolvePassives(tree, parseTreeLua(TREE_LUA), classes).notables[0];
+  };
+
+  it('shows the version the class or ascendancy sees', () => {
+    expect(nameFor(['Duelist', 'Master at Arms'])).toEqual({
+      name: 'Effortless Grace',
+      stats: ['20% increased Stun Threshold'],
+      weaponSet: null,
+    });
+    expect(nameFor(['Witch', 'Abyssal Lich'])?.name).toBe('Lich Version');
+    expect(nameFor(['Warrior', 'Titan'])?.name).toBe('Feel no Pain');
+  });
+
+  it('uses the class of the build being resolved', async () => {
+    stubTree();
+    const build = await withResolvedPassives(parsePobXml(buildXml('44836'), 'code'));
+    expect(build.resolvedTree?.notables[0]?.name).toBe('Effortless Grace');
+  });
+});
+
 describe('getPassiveTree', () => {
   it('downloads each version once, accepting dotted versions', async () => {
     const fetchFn = stubTree();
@@ -216,7 +273,7 @@ describe('getPassiveTree', () => {
     );
     await expect(getPassiveTree('1_0')).rejects.toThrow('HTTP 404');
     stubTree();
-    expect((await getPassiveTree('1_0')).size).toBe(7);
+    expect((await getPassiveTree('1_0')).size).toBe(8);
   });
 });
 
