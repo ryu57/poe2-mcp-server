@@ -67,7 +67,10 @@ beforeEach(() => {
 
 describe('poe2_character', () => {
   it('fetches and formats a character, normalizing the account discriminator', async () => {
-    vi.mocked(fetchCharacterPobCode).mockResolvedValue(encode(characterXml));
+    vi.mocked(fetchCharacterPobCode).mockResolvedValue({
+      code: encode(characterXml),
+      ageSeconds: 2012,
+    });
 
     const result = await getHandler()({
       account: 'Portul#3251',
@@ -86,6 +89,7 @@ describe('poe2_character', () => {
     expect(text).toContain('**Helmet:** Fate Corona (Rare)');
     expect(text).toContain('  - +15 to Strength');
     expect(text).not.toContain('Unique ID');
+    expect(text).toContain('Copy age: 33 min (later changes are not shown)');
     expect(text).toContain(
       'https://poe.ninja/poe2/profile/Portul-3251/conquerorsofwraeclast/character/Portullll',
     );

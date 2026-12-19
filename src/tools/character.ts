@@ -30,7 +30,8 @@ Args:
   - character (string): Character name (case-sensitive), e.g. "Portullll"
   - league (string): League name (default: "${DEFAULT_LEAGUE}")
 
-Returns: Build overview plus a poe.ninja profile URL. Pass that URL (or any poe.ninja
+Returns: Build overview, the age of poe.ninja's copy (recent in-game changes may be missing from
+it; tell the user when it is old), and a poe.ninja profile URL. Pass that URL (or any poe.ninja
 ladder character URL) to poe2_pob_compare to diff against another character.
 
 Examples:
@@ -73,8 +74,11 @@ Examples:
           character: character.trim(),
         };
 
-        const code = await fetchCharacterPobCode(ref);
-        const build = await withResolvedPassives(parsePobXml(decodePobCode(code), 'code'));
+        const { code, ageSeconds } = await fetchCharacterPobCode(ref);
+        const build = await withResolvedPassives({
+          ...parsePobXml(decodePobCode(code), 'code'),
+          copyAgeSeconds: ageSeconds,
+        });
         const profileUrl = characterProfileUrl(ref);
 
         const header = [

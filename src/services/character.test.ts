@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('./ninja.js', () => ({ getNinjaBuildIndex: vi.fn() }));
-vi.mock('./pob.js', () => ({ fetchPoeNinjaCode: vi.fn() }));
+vi.mock('./pob.js', () => ({ fetchPoeNinjaExport: vi.fn() }));
 
 import { getNinjaBuildIndex } from './ninja.js';
-import { fetchPoeNinjaCode } from './pob.js';
+import { fetchPoeNinjaExport } from './pob.js';
 import {
   normalizeAccountName,
   resolveLeagueSlug,
@@ -128,12 +128,12 @@ describe('fetchCharacterPobCode', () => {
   };
 
   it('fetches the profile export with a character-specific 404 message', async () => {
-    vi.mocked(fetchPoeNinjaCode).mockResolvedValue('eNrtCODE');
+    vi.mocked(fetchPoeNinjaExport).mockResolvedValue({ code: 'eNrtCODE', ageSeconds: 2012 });
 
-    const code = await fetchCharacterPobCode(ref);
+    const result = await fetchCharacterPobCode(ref);
 
-    expect(code).toBe('eNrtCODE');
-    const [id, notFound] = vi.mocked(fetchPoeNinjaCode).mock.calls[0]!;
+    expect(result).toEqual({ code: 'eNrtCODE', ageSeconds: 2012 });
+    const [id, notFound] = vi.mocked(fetchPoeNinjaExport).mock.calls[0]!;
     expect(id).toBe('profile/code/Portul-3251/conquerorsofwraeclast/Portullll');
     expect(notFound).toContain('Portullll');
     expect(notFound).toContain('public');

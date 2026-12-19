@@ -6,6 +6,7 @@ import {
   extractPoeNinjaId,
   fetchPobbinCode,
   fetchPoeNinjaCode,
+  fetchPoeNinjaExport,
   parseItemText,
   parsePobXml,
   comparePobBuilds,
@@ -200,12 +201,27 @@ describe('extractPoeNinjaId', () => {
   });
 });
 
+describe('fetchPoeNinjaExport', () => {
+  it.each([
+    { age: '2012', ageSeconds: 2012 },
+    { age: '0', ageSeconds: 0 },
+    { age: 'soon', ageSeconds: null },
+    { age: null, ageSeconds: null },
+  ])('reports age $ageSeconds for Age header "$age"', async ({ age, ageSeconds }) => {
+    const headers = new Headers(age === null ? undefined : { Age: age });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('eNrt', { headers })));
+
+    expect(await fetchPoeNinjaExport('19f0c')).toEqual({ code: 'eNrt', ageSeconds });
+  });
+});
+
 describe('fetchPoeNinjaCode', () => {
   it('fetches raw paste content with encoded ID', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue({
         ok: true,
+        headers: new Headers(),
         text: () => Promise.resolve('eNrtVV1v...'),
       }),
     );

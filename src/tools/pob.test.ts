@@ -312,7 +312,9 @@ describe('poe2_pob_compare', () => {
     vi.mocked(resolvePob2BuildsPath).mockReturnValue(null);
     vi.mocked(fetchPoeNinjaCode).mockClear();
     vi.mocked(fetchCharacterPobCode).mockClear();
-    vi.mocked(fetchCharacterPobCode).mockResolvedValue(createMinimalPobCode());
+    vi.mocked(fetchCharacterPobCode)
+      .mockResolvedValueOnce({ code: createMinimalPobCode(), ageSeconds: 3720 })
+      .mockResolvedValueOnce({ code: createMinimalPobCode(), ageSeconds: null });
 
     const { mockServer, handlers } = createMockServer();
     registerPobTools(mockServer);
@@ -337,6 +339,8 @@ describe('poe2_pob_compare', () => {
     });
     expect(fetchPoeNinjaCode).not.toHaveBeenCalled();
     expect(result.isError).toBeUndefined();
+    expect(result.content[0]?.text).toMatch(/Current:.*\n\*Copy age: 1 h 2 min/);
+    expect(result.content[0]?.text).toMatch(/Reference:.*\n\*Copy age: not reported/);
     expect(result.content[0]?.text).toContain('Build Comparison');
   });
 

@@ -196,6 +196,18 @@ function formatStatComparison(current: PobBuild, reference: PobBuild): string[] 
 /**
  * Format a PobBuild to markdown for LLM consumption.
  */
+/** Say how old poe.ninja's copy of a character is. Empty for builds from other sources. */
+export function formatCopyAge(build: PobBuild): string[] {
+  const age = build.copyAgeSeconds;
+  if (age === undefined) return [];
+  if (age === null) return ['*Copy age: not reported by poe.ninja*'];
+  if (age < 60) return ['*Copy age: under a minute*'];
+  const hours = Math.floor(age / 3600);
+  const minutes = Math.floor((age % 3600) / 60);
+  const text = [hours ? `${hours} h` : '', minutes ? `${minutes} min` : ''].filter(Boolean);
+  return [`*Copy age: ${text.join(' ')} (later changes are not shown)*`];
+}
+
 export function formatBuildMarkdown(build: PobBuild, source: string): string {
   const lines: string[] = [];
 
@@ -206,6 +218,7 @@ export function formatBuildMarkdown(build: PobBuild, source: string): string {
     : metadata.className;
   lines.push(`## ${classDisplay} — Level ${metadata.level}`);
   lines.push(`*Source: ${source}*`);
+  lines.push(...formatCopyAge(build));
   lines.push('');
 
   // Metadata
@@ -364,8 +377,8 @@ Examples:
         else if (extractPoeNinjaCharacterRef(input)) {
           const ref = extractPoeNinjaCharacterRef(input)!;
           source = characterProfileUrl(ref);
-          const pobCode = await fetchCharacterPobCode(ref);
-          build = parsePobXml(decodePobCode(pobCode), 'code');
+          const { code: pobCode, ageSeconds } = await fetchCharacterPobCode(ref);
+          build = { ...parsePobXml(decodePobCode(pobCode), 'code'), copyAgeSeconds: ageSeconds };
         }
         // Check poe.ninja PoB URL
         else {
@@ -591,8 +604,8 @@ Examples:
           // Check poe.ninja character page URL
           const characterRef = extractPoeNinjaCharacterRef(trimmed);
           if (characterRef) {
-            const code = await fetchCharacterPobCode(characterRef);
-            return parsePobXml(decodePobCode(code), 'code');
+            const { code, ageSeconds } = await fetchCharacterPobCode(characterRef);
+            return { ...parsePobXml(decodePobCode(code), 'code'), copyAgeSeconds: ageSeconds };
           }
 
           // Check poe.ninja PoB URL
@@ -634,7 +647,9 @@ Examples:
         const refClass = referenceBuild.metadata.ascendancy ?? referenceBuild.metadata.className;
         lines.push(`## Build Comparison`);
         lines.push(`**Current:** ${curClass} Lv${currentBuild.metadata.level}`);
+        lines.push(...formatCopyAge(currentBuild));
         lines.push(`**Reference:** ${refClass} Lv${referenceBuild.metadata.level}`);
+        lines.push(...formatCopyAge(referenceBuild));
         lines.push('');
         lines.push(`### Summary`);
         lines.push(diff.summary);

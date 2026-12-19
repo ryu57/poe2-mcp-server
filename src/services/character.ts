@@ -13,7 +13,7 @@
  */
 
 import { getNinjaBuildIndex } from './ninja.js';
-import { fetchPoeNinjaCode } from './pob.js';
+import { fetchPoeNinjaExport, type PoeNinjaExport } from './pob.js';
 
 /** Reference to a character on poe.ninja. */
 export interface CharacterRef {
@@ -112,11 +112,11 @@ export function characterProfileUrl(ref: CharacterRef): string {
 /**
  * Fetch a character's PoB code from poe.ninja.
  * @param ref - Character reference
- * @returns PoB code string
+ * @returns PoB code and the age of the copy poe.ninja served
  * @throws Error with a user-actionable message when the character is not found
  */
-export async function fetchCharacterPobCode(ref: CharacterRef): Promise<string> {
-  return fetchPoeNinjaCode(
+export async function fetchCharacterPobCode(ref: CharacterRef): Promise<PoeNinjaExport> {
+  return fetchPoeNinjaExport(
     characterPasteId(ref),
     `Character "${ref.character}" on account "${ref.account}" was not found in league ` +
       `"${ref.leagueSlug}". Check the character name (case-sensitive), the account ` +

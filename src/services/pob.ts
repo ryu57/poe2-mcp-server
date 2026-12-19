@@ -120,6 +120,8 @@ export type PobConfig = Record<string, string | boolean | number>;
 
 /** Complete parsed PoB build. */
 export interface PobBuild {
+  /** Set for poe.ninja characters only: how old the served copy is, null when not reported. */
+  copyAgeSeconds?: number | null;
   metadata: PobBuildMetadata;
   items: PobItem[];
   skills: PobSkillGroup[];
@@ -389,6 +391,13 @@ export function extractPoeNinjaId(input: string): string | null {
   return null;
 }
 
+/** A PoB code as served by poe.ninja, possibly from its cache. */
+export interface PoeNinjaExport {
+  code: string;
+  /** Seconds since the served copy was cached, or null when no age was reported. */
+  ageSeconds: number | null;
+}
+
 /**
  * Fetch raw PoB code from poe.ninja.
  * @param id - Paste ID (e.g., "19f0c", or "profile/code/Acct-1234/league/Char")
@@ -397,6 +406,14 @@ export function extractPoeNinjaId(input: string): string | null {
  * @throws Error on HTTP failure
  */
 export async function fetchPoeNinjaCode(id: string, notFoundMessage?: string): Promise<string> {
+  return (await fetchPoeNinjaExport(id, notFoundMessage)).code;
+}
+
+/** Like fetchPoeNinjaCode, but also reports the age of the served copy (HTTP Age header). */
+export async function fetchPoeNinjaExport(
+  id: string,
+  notFoundMessage?: string,
+): Promise<PoeNinjaExport> {
   await poeNinjaLimiter.wait();
 
   const url = `https://poe.ninja/poe2/pob/raw/${encodePasteId(id)}`;
@@ -417,7 +434,8 @@ export async function fetchPoeNinjaCode(id: string, notFoundMessage?: string): P
     throw new Error(`poe.ninja returned HTTP ${res.status}`);
   }
 
-  return res.text();
+  const age = res.headers.get('age')?.trim() ?? '';
+  return { code: await res.text(), ageSeconds: /^\d+$/.test(age) ? Number(age) : null };
 }
 
 /** Item header lines in PoB2/poe.ninja exports that are metadata, not mods. */
